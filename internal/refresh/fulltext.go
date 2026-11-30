@@ -111,7 +111,7 @@ func (r *Refresher) complete(ctx context.Context, j *job, f *store.Feed, c *comp
 	if err != nil {
 		if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 			r.log.Warn("article page was not read, the text of the feed is kept", "user", j.user.Name, "feed", f.ID,
-				"url", withoutCredentials(e.Link), "error", err)
+				"url", fetch.DiagnosticURL(e.Link), "error", err)
 		}
 		return
 	}

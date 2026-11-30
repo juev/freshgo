@@ -872,6 +872,35 @@ func TestFailedFeed(t *testing.T) {
 	})
 }
 
+func TestFailedFeedDiagnosticsOmitURLSecrets(t *testing.T) {
+	eachEngine(t, func(t *testing.T, w *world) {
+		const secret = "synthetic-query-value"
+		u := w.user("alice", "{}")
+		f := w.feed(u, "/feed?key="+secret, nil)
+		w.serve("/feed", func(rw http.ResponseWriter, req *http.Request) {
+			if req.URL.Query().Get("key") != secret {
+				t.Error("refresh did not send the configured query")
+			}
+			rw.WriteHeader(http.StatusInternalServerError)
+		})
+		var hookError string
+		w.registry.ParseAfter.Add(0, func(_ context.Context, p hooks.Parsed) bool {
+			hookError = p.Error
+			return false
+		})
+		if st := w.runOne(); st.Failed != 1 {
+			t.Fatalf("stats = %+v, want one failed feed", st)
+		}
+		for surface, message := range map[string]string{
+			"hook": hookError, "stored error": w.storedFeed(f).ErrorMessage, "log": w.logs.String(),
+		} {
+			if !strings.Contains(message, "500") || strings.Contains(message, secret) {
+				t.Errorf("%s = %q, want the HTTP status and no secret", surface, message)
+			}
+		}
+	})
+}
+
 func TestFailingFeedWaits(t *testing.T) {
 	eachEngine(t, func(t *testing.T, w *world) {
 		u := w.user("alice", `{}`)

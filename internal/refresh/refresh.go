@@ -355,7 +355,7 @@ func (r *Refresher) refreshUser(ctx context.Context, j *job, o Options, hubs map
 				if ctx.Err() == nil {
 					st.Failed++
 					r.feeds.WithLabelValues("failed").Observe(took)
-					r.log.Warn("feed failed", "user", j.user.Name, "feed", f.ID, "url", withoutCredentials(f.URL), "error", err)
+					r.log.Warn("feed failed", "user", j.user.Name, "feed", f.ID, "url", fetch.DiagnosticURL(f.URL), "error", err)
 				}
 				return
 			}

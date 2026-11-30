@@ -144,7 +144,7 @@ func internal(ip netip.Addr) bool {
 func (c *Client) Allowed(ctx context.Context, address string) error {
 	u, err := url.Parse(address)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return fmt.Errorf("%w: %s", ErrForbiddenAddress, redacted(address))
+		return fmt.Errorf("%w: %s", ErrForbiddenAddress, DiagnosticURL(address))
 	}
 	port := u.Port()
 	if port == "" {
@@ -152,7 +152,7 @@ func (c *Client) Allowed(ctx context.Context, address string) error {
 	}
 	number, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
-		return fmt.Errorf("%w: %s", ErrForbiddenAddress, redacted(address))
+		return fmt.Errorf("%w: %s", ErrForbiddenAddress, DiagnosticURL(address))
 	}
 	g := c.guard
 	if g.all || g.literals[strings.ToLower(net.JoinHostPort(u.Hostname(), port))] {
@@ -160,11 +160,11 @@ func (c *Client) Allowed(ctx context.Context, address string) error {
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
 	if err != nil {
-		return fmt.Errorf("%s: %w", redacted(address), err)
+		return transportError(u, err)
 	}
 	for _, ip := range ips {
 		if !g.allowed(netip.AddrPortFrom(ip, uint16(number))) {
-			return fmt.Errorf("%w: %s", ErrForbiddenAddress, redacted(address))
+			return fmt.Errorf("%w: %s", ErrForbiddenAddress, DiagnosticURL(address))
 		}
 	}
 	return nil

@@ -118,7 +118,7 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 	used, invalid := doc.AssignGUIDs(criteria, forced)
 	if invalid > 0 {
 		r.log.Warn("feed has entries without a usable identifier", "user", j.user.Name, "feed", f.ID,
-			"url", withoutCredentials(f.URL), "entries", invalid, "criteria", used)
+			"url", fetch.DiagnosticURL(f.URL), "entries", invalid, "criteria", used)
 	}
 	r.hooks.ParseAfter.Call(ctx, hooks.Parsed{Feed: f, Document: doc})
 
@@ -323,7 +323,7 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 			freshAttrs.set("unicityCriteria", used)
 			fresh.Attributes = freshAttrs.raw()
 			r.log.Warn("entry identifiers of the feed are not unique, switched to a weaker key", "user", j.user.Name,
-				"feed", f.ID, "url", withoutCredentials(f.URL), "from", criteria, "to", used)
+				"feed", f.ID, "url", fetch.DiagnosticURL(f.URL), "from", criteria, "to", used)
 		}
 		if fresh.Name == "" {
 			fresh.Name = doc.Title

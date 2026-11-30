@@ -90,7 +90,7 @@ func (r *Refresher) AddFeed(ctx context.Context, u *store.User, f *store.Feed) e
 	}
 	for _, other := range feeds {
 		if other.URL == f.URL {
-			return fmt.Errorf("%w: %s", ErrAlreadySubscribed, withoutCredentials(f.URL))
+			return fmt.Errorf("%w: %s", ErrAlreadySubscribed, fetch.DiagnosticURL(f.URL))
 		}
 	}
 	added, ok := r.hooks.FeedBeforeInsert.Call(ctx, f)
@@ -109,7 +109,7 @@ func (r *Refresher) AddFeed(ctx context.Context, u *store.User, f *store.Feed) e
 	} else if _, err = r.refreshFeed(ctx, j, f); err != nil && ctx.Err() == nil {
 		// The feed stays, marked as failing, like any feed that fails later.
 		r.log.Warn("first refresh of a new feed failed", "user", u.Name, "feed", f.ID,
-			"url", withoutCredentials(f.URL), "error", err)
+			"url", fetch.DiagnosticURL(f.URL), "error", err)
 		err = nil
 	}
 	if err != nil {
@@ -256,7 +256,7 @@ func CheckURL(address string) (string, error) {
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("%w: %q", fetch.ErrBadURL, address)
+		return "", fmt.Errorf("%w: %s", fetch.ErrBadURL, fetch.DiagnosticURL(address))
 	}
 	return address, nil
 }
