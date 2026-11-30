@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/juev/freshgo/internal/feed"
+	"github.com/juev/freshgo/internal/fetch"
 	"github.com/juev/freshgo/internal/hooks"
 	"github.com/juev/freshgo/internal/search"
 	"github.com/juev/freshgo/internal/store"
@@ -95,7 +96,7 @@ func (r *Refresher) clean(ctx context.Context, tx *store.Store, j *job, f *store
 		period, err := feed.ParsePeriod(a.period)
 		if err != nil {
 			r.log.Warn("retention period is not usable, entries are not deleted by age", "user", j.user.Name,
-				"feed", f.ID, "url", withoutCredentials(f.URL), "error", err)
+				"feed", f.ID, "url", fetch.DiagnosticURL(f.URL), "error", err)
 		} else {
 			keep.SeenBefore = period.Before(time.Unix(now, 0).In(j.conf.location)).Unix()
 		}
@@ -105,7 +106,7 @@ func (r *Refresher) clean(ctx context.Context, tx *store.Store, j *job, f *store
 		return 0, err
 	}
 	if n > 0 {
-		r.log.Debug("old entries deleted", "user", j.user.Name, "feed", f.ID, "url", withoutCredentials(f.URL), "entries", n)
+		r.log.Debug("old entries deleted", "user", j.user.Name, "feed", f.ID, "url", fetch.DiagnosticURL(f.URL), "entries", n)
 	}
 	return n, nil
 }

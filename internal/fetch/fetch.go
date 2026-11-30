@@ -232,17 +232,13 @@ func (c *Client) Fetch(ctx context.Context, req Request) (*Response, error) {
 		return nil, err
 	}
 	h := hop{
-		client: &http.Client{
-			Transport: transport,
-			// Redirects are followed here, one checked request at a time.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-		req:     req,
-		post:    p.Post,
-		auth:    p.BasicAuth,
-		cookie:  p.Cookie,
-		header:  p.Header.Clone(),
-		timeout: c.timeout,
+		transport: transport,
+		req:       req,
+		post:      p.Post,
+		auth:      p.BasicAuth,
+		cookie:    p.Cookie,
+		header:    p.Header.Clone(),
+		timeout:   c.timeout,
 	}
 	if p.Site != "" && !sameSite(u, p.Site) {
 		h.auth, h.cookie, h.header = "", "", nil
@@ -277,11 +273,11 @@ func (c *Client) Fetch(ctx context.Context, req Request) (*Response, error) {
 		location := header.Get("Location")
 		if isRedirect(status) && location != "" {
 			if redirects >= limit {
-				return nil, fmt.Errorf("%w: more than %d from %s", ErrTooManyRedirects, limit, redacted(req.URL))
+				return nil, fmt.Errorf("%w: more than %d from %s", ErrTooManyRedirects, limit, DiagnosticURL(req.URL))
 			}
 			next, err := u.Parse(location)
 			if err != nil || (next.Scheme != "http" && next.Scheme != "https") || next.Host == "" {
-				return nil, fmt.Errorf("%w: redirect to %q", ErrBadURL, location)
+				return nil, fmt.Errorf("%w: invalid redirect from %s", ErrBadURL, DiagnosticURL(u.String()))
 			}
 			// 307 and 308 must not change the method.
 			if h.post && status != http.StatusTemporaryRedirect && status != http.StatusPermanentRedirect {
@@ -308,22 +304,22 @@ func (c *Client) Fetch(ctx context.Context, req Request) (*Response, error) {
 			res.URL, res.Header, res.NotModified = u.String(), header, true
 			return res, nil
 		default:
-			return nil, fmt.Errorf("%s: %w", redacted(u.String()), &StatusError{Code: status, RetryAfter: retryAfter})
+			return nil, fmt.Errorf("%s: %w", DiagnosticURL(u.String()), &StatusError{Code: status, RetryAfter: retryAfter})
 		}
 	}
 }
 
 // hop is the state of a redirect chain that changes from request to request.
 type hop struct {
-	client  *http.Client
-	req     Request
-	jar     http.CookieJar
-	proxy   string
-	post    bool
-	auth    string
-	cookie  string
-	header  http.Header
-	timeout time.Duration
+	transport *http.Transport
+	req       Request
+	jar       http.CookieJar
+	proxy     string
+	post      bool
+	auth      string
+	cookie    string
+	header    http.Header
+	timeout   time.Duration
 }
 
 // do sends one request and reads the body of a 200 response. retryAfter is
@@ -349,7 +345,7 @@ func (c *Client) do(ctx context.Context, u *url.URL, h *hop) (status int, header
 	}
 	r, err := http.NewRequestWithContext(ctx, method, u.String(), sent)
 	if err != nil {
-		return 0, nil, nil, 0, fmt.Errorf("%w: %s", ErrBadURL, redacted(u.String()))
+		return 0, nil, nil, 0, fmt.Errorf("%w: %s", ErrBadURL, DiagnosticURL(u.String()))
 	}
 	accept := h.req.Accept
 	if accept == "" {
@@ -376,6 +372,10 @@ func (c *Client) do(ctx context.Context, u *url.URL, h *hop) (status int, header
 	for name, values := range h.header {
 		r.Header[name] = slices.Clone(values)
 	}
+	if user := r.URL.User; user != nil && r.Header.Get("Authorization") == "" {
+		password, _ := user.Password()
+		r.SetBasicAuth(user.Username(), password)
+	}
 	// The transport decompresses only what it asked for itself.
 	r.Header.Del("Accept-Encoding")
 	if h.cookie != "" {
@@ -387,9 +387,11 @@ func (c *Client) do(ctx context.Context, u *url.URL, h *hop) (status int, header
 		}
 	}
 
-	resp, err := h.client.Do(r)
+	// Fetch handles redirects itself. Client.Do parses Location before its
+	// redirect hook and can include the raw header in an error.
+	resp, err := h.transport.RoundTrip(r)
 	if err != nil {
-		return 0, nil, nil, 0, err
+		return 0, nil, nil, 0, transportError(u, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if h.jar != nil {
@@ -400,10 +402,10 @@ func (c *Client) do(ctx context.Context, u *url.URL, h *hop) (status int, header
 	case http.StatusOK:
 		data, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBody+1))
 		if err != nil {
-			return 0, nil, nil, 0, fmt.Errorf("%s: %w", redacted(u.String()), err)
+			return 0, nil, nil, 0, &diagnosticError{message: DiagnosticURL(u.String()) + ": could not read response body", cause: err}
 		}
 		if int64(len(data)) > c.maxBody {
-			return 0, nil, nil, 0, fmt.Errorf("%w: %s is over %d bytes", ErrBodyTooLarge, redacted(u.String()), c.maxBody)
+			return 0, nil, nil, 0, fmt.Errorf("%w: %s is over %d bytes", ErrBodyTooLarge, DiagnosticURL(u.String()), c.maxBody)
 		}
 		return resp.StatusCode, resp.Header, data, 0, nil
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
@@ -501,7 +503,7 @@ func (c *Client) pause(key, retryAfter string) time.Duration {
 func parseURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("%w: %s", ErrBadURL, redacted(raw))
+		return nil, fmt.Errorf("%w: %s", ErrBadURL, DiagnosticURL(raw))
 	}
 	return u, nil
 }
@@ -529,11 +531,42 @@ func port(u *url.URL) string {
 	return "80"
 }
 
-// redacted is the URL without its password, for error messages.
-func redacted(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
+// DiagnosticURL returns only the scheme and host. Any other part of a URL
+// may contain credentials.
+func DiagnosticURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return "(malformed URL)"
 	}
-	return u.Redacted()
+	return u.Scheme + "://" + u.Host
+}
+
+// diagnosticError keeps error matching without printing arbitrary text
+// from the transport or the remote server.
+type diagnosticError struct {
+	message string
+	cause   error
+}
+
+func (e *diagnosticError) Error() string { return e.message }
+func (e *diagnosticError) Unwrap() error { return e.cause }
+
+func transportError(u *url.URL, err error) error {
+	reason := "HTTP request failed"
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var network net.Error
+	switch {
+	case errors.Is(err, ErrForbiddenAddress):
+		reason = ErrForbiddenAddress.Error()
+	case errors.Is(err, context.Canceled):
+		reason = context.Canceled.Error()
+	case errors.As(err, &network) && network.Timeout():
+		reason = "HTTP request timed out"
+	case errors.As(err, &dns):
+		reason = "DNS lookup failed"
+	case errors.As(err, &cert):
+		reason = "TLS certificate verification failed"
+	}
+	return &diagnosticError{message: DiagnosticURL(u.String()) + ": " + reason, cause: err}
 }

@@ -953,6 +953,60 @@ func TestErrorsDoNotRevealPasswords(t *testing.T) {
 	}
 }
 
+func TestStatusErrorRedactsURLAndSendsConfiguredRequest(t *testing.T) {
+	s := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/synthetic-path" || r.URL.RawQuery != "key=synthetic-query" {
+			t.Error("request did not include its configured path and query")
+		}
+		user, password, ok := r.BasicAuth()
+		if !ok || user != "reader" || password != "synthetic-password" {
+			t.Error("request did not include its configured Basic Auth")
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	c := newClient(t, Options{}, s)
+	target := strings.Replace(s.URL, "http://", "http://reader:synthetic-password@", 1) + "/synthetic-path?key=synthetic-query"
+	_, err := c.Fetch(context.Background(), Request{URL: target})
+	var status *StatusError
+	if !errors.As(err, &status) || status.Code != http.StatusNotFound {
+		t.Fatalf("Fetch: %v, want HTTP status 404", err)
+	}
+	if strings.Contains(err.Error(), "synthetic-") || strings.Contains(err.Error(), "reader") {
+		t.Errorf("error exposed URL credentials or request target: %v", err)
+	}
+}
+
+func TestTransportErrorRedactsURL(t *testing.T) {
+	s := serve(t, func(http.ResponseWriter, *http.Request) {})
+	c := newClient(t, Options{}, s)
+	target := strings.Replace(s.URL, "http://", "http://reader:synthetic-password@", 1) + "/feed?key=synthetic-query"
+	s.Close()
+
+	_, err := c.Fetch(context.Background(), Request{URL: target})
+	if err == nil {
+		t.Fatal("Fetch succeeded after the test server closed")
+	}
+	if strings.Contains(err.Error(), "synthetic-password") || strings.Contains(err.Error(), "synthetic-query") {
+		t.Errorf("error exposed URL credentials or query: %v", err)
+	}
+}
+
+func TestInvalidRedirectLocationRedactsLocation(t *testing.T) {
+	s := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "http://reader:synthetic-password@%zz.invalid/feed?key=synthetic-query")
+		w.WriteHeader(http.StatusFound)
+	})
+	c := newClient(t, Options{}, s)
+
+	_, err := c.Fetch(context.Background(), Request{URL: s.URL})
+	if !errors.Is(err, ErrBadURL) {
+		t.Fatalf("Fetch: %v, want ErrBadURL", err)
+	}
+	if strings.Contains(err.Error(), "synthetic-password") || strings.Contains(err.Error(), "synthetic-query") {
+		t.Errorf("error exposed redirect credentials or query: %v", err)
+	}
+}
+
 // An address that something other than the client is to request, a
 // browser, is held to the address rules of a request.
 func TestAllowed(t *testing.T) {
