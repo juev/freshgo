@@ -25,13 +25,16 @@ func TestE2EPasskeys(t *testing.T) {
 	// The server has to know the address the browser reaches it at before it
 	// answers anything, so the listener comes first. Chrome treats
 	// localhost as a secure origin, so passkeys work over plain HTTP there.
-	server := httptest.NewUnstartedServer(nil)
-	port := server.Listener.Addr().(*net.TCPAddr).Port
-	base := "http://localhost:" + strconv.Itoa(port)
-	imported(t, Options{BaseURL: base}, func(t *testing.T, s *site) {
-		server.Config.Handler = s.h
-		server.Start()
+	imported(t, Options{}, func(t *testing.T, s *site) {
+		server := httptest.NewUnstartedServer(s.h)
 		t.Cleanup(server.Close)
+		port := server.Listener.Addr().(*net.TCPAddr).Port
+		base := "http://localhost:" + strconv.Itoa(port)
+		s.h.baseURL = base
+		if err := s.h.crossOrigin.AddTrustedOrigin(base); err != nil {
+			t.Fatalf("trust local origin: %v", err)
+		}
+		server.Start()
 
 		options := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1280, 900))
 		allocator, cancelAllocator := chromedp.NewExecAllocator(context.Background(), options...)
