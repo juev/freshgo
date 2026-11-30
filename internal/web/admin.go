@@ -190,7 +190,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	if language := r.PostForm.Get("language"); slices.Contains(h.texts.Languages(), language) {
 		settings.set("language", language)
 	}
-	err = h.db.CreateUser(r.Context(), &store.User{Name: name, APIPasswordHash: hash, FeverKey: store.FeverKey(name, password), Settings: settings.raw()})
+	err = h.db.CreateUser(r.Context(), &store.User{Name: name, APIPasswordHash: hash, FeverKeyDigest: store.FeverKeyDigest(name, password), Settings: settings.raw()})
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		h.showUsers(w, r, http.StatusBadRequest, name, "admin.problem.name-taken")
@@ -315,7 +315,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		// One password for the web interface and for API clients, and
 		// whoever is logged in with the old one is logged out.
 		if _, err = h.setWebPassword(ctx, u.ID, hash, nil, 0); err == nil {
-			err = h.db.SetAPIPasswordHash(ctx, u.ID, hash, store.FeverKey(u.Name, password))
+			err = h.db.SetAPIPasswordHash(ctx, u.ID, hash, store.FeverKeyDigest(u.Name, password))
 		}
 		notice = "notice.password"
 	case "enable":

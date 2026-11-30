@@ -6,7 +6,6 @@ package fever
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -159,7 +158,7 @@ func (h *Handler) authenticate(ctx context.Context, r *http.Request, system stor
 	if err != nil {
 		return nil, 0, err
 	}
-	if subtle.ConstantTimeCompare([]byte(user.FeverKey), []byte(key)) != 1 || !greader.Admits(system, user) {
+	if !greader.Admits(system, user) {
 		return nil, 0, nil
 	}
 	// The count is of the address, which every account behind it shares:

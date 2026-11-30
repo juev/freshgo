@@ -246,14 +246,14 @@ func TestProfile(t *testing.T) {
 		if hash := s.user("alice").APIPasswordHash; bcrypt.CompareHashAndPassword([]byte(hash), []byte("app-password")) != nil {
 			t.Error("the password of apps was not stored")
 		}
-		if key := s.user("alice").FeverKey; key != store.FeverKey("alice", "app-password") {
-			t.Errorf("the Fever key after the password of apps was set = %q, want md5 of alice:app-password", key)
+		if digest := s.user("alice").FeverKeyDigest; digest != store.FeverKeyDigest("alice", "app-password") {
+			t.Errorf("the Fever key digest after the password of apps was set = %q", digest)
 		}
 		if a := s.post("/settings/profile/api-password", url.Values{"new": {"short"}}); a.status != http.StatusBadRequest {
 			t.Errorf("a short password of apps: status %d", a.status)
 		}
 		_, body = s.follow("/settings/profile/api-password", url.Values{"new": {""}})
-		if s.user("alice").APIPasswordHash != "" || s.user("alice").FeverKey != "" || notice(body) != "Apps can no longer connect." {
+		if s.user("alice").APIPasswordHash != "" || s.user("alice").FeverKeyDigest != "" || notice(body) != "Apps can no longer connect." {
 			t.Errorf("after removing the password of apps: notice %q", notice(body))
 		}
 
@@ -326,7 +326,7 @@ func TestAdministration(t *testing.T) {
 		carol := s.user("carol")
 		if location != "/admin/users" || notice(body) != "User added." || !readPreferences(carol).IsAdmin ||
 			bcrypt.CompareHashAndPassword([]byte(readPreferences(carol).PasswordHash), []byte("carol-password")) != nil ||
-			bcrypt.CompareHashAndPassword([]byte(carol.APIPasswordHash), []byte("carol-password")) != nil || carol.FeverKey != store.FeverKey("carol", "carol-password") {
+			bcrypt.CompareHashAndPassword([]byte(carol.APIPasswordHash), []byte("carol-password")) != nil || carol.FeverKeyDigest != store.FeverKeyDigest("carol", "carol-password") {
 			t.Fatalf("after adding a user: at %q, notice %q, %s", location, notice(body), carol.Settings)
 		}
 		for name, form := range map[string]url.Values{
@@ -364,8 +364,8 @@ func TestAdministration(t *testing.T) {
 		if a := act("bob", "password", url.Values{"new": {"bobs-new-password"}, "again": {"bobs-new-password"}}); a.status != http.StatusSeeOther {
 			t.Errorf("setting a password: status %d", a.status)
 		}
-		if key := s.user("bob").FeverKey; key != store.FeverKey("bob", "bobs-new-password") {
-			t.Errorf("the Fever key of bob after the administrator set a password = %q", key)
+		if digest := s.user("bob").FeverKeyDigest; digest != store.FeverKeyDigest("bob", "bobs-new-password") {
+			t.Errorf("the Fever key digest of bob after the administrator set a password = %q", digest)
 		}
 		if a := bobBrowser.login("bob", "bobs-new-password", nil); a.status != http.StatusSeeOther {
 			t.Errorf("login with the password the administrator set: status %d", a.status)
@@ -634,7 +634,7 @@ func TestAdministratorOwnCredentials(t *testing.T) {
 		if _, on := s.settings("alice")["totp_secret"]; !on {
 			t.Error("the second factor of the administrator went off through user management")
 		}
-		if after := s.user("alice"); after.FeverKey != before.FeverKey || after.FeverKey == store.FeverKey("alice", "stolen-password") {
+		if after := s.user("alice"); after.FeverKeyDigest != before.FeverKeyDigest || after.FeverKeyDigest == store.FeverKeyDigest("alice", "stolen-password") {
 			t.Error("the password of the administrator changed through user management")
 		}
 

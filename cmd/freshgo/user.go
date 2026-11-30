@@ -143,7 +143,7 @@ func runUserCreate(ctx context.Context, e env, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := db.CreateUser(ctx, &store.User{Name: name, APIPasswordHash: hash, FeverKey: store.FeverKey(name, password), Settings: raw}); err != nil {
+	if err := db.CreateUser(ctx, &store.User{Name: name, APIPasswordHash: hash, FeverKeyDigest: store.FeverKeyDigest(name, password), Settings: raw}); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(e.stdout, "user %s created\n", name)
@@ -212,7 +212,7 @@ func runUserPasswd(ctx context.Context, e env, args []string) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := tx.SetAPIPasswordHash(ctx, u.ID, hash, store.FeverKey(u.Name, password)); err != nil {
+		if err := tx.SetAPIPasswordHash(ctx, u.ID, hash, store.FeverKeyDigest(u.Name, password)); err != nil {
 			return err
 		}
 		// The way back in for an administrator who lost the passkeys while

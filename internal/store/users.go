@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/md5" // the key of the Fever protocol, which defines it
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -38,7 +40,7 @@ func (s *Store) CreateUser(ctx context.Context, u *User) error {
 	return s.InTx(ctx, func(tx *Store) error {
 		err := tx.queryRow(ctx, `
 			INSERT INTO users (name, api_password_hash, fever_key, settings) VALUES (?, ?, ?, ?)
-			RETURNING id`, u.Name, u.APIPasswordHash, u.FeverKey, jsonObject(u.Settings)).Scan(&u.ID)
+			RETURNING id`, u.Name, u.APIPasswordHash, u.FeverKeyDigest, jsonObject(u.Settings)).Scan(&u.ID)
 		if err != nil {
 			return fmt.Errorf("store: create user %q: %w", u.Name, err)
 		}
@@ -113,7 +115,7 @@ func (s *Store) Users(ctx context.Context) ([]*User, error) {
 func scanUser(sc scanner) (*User, error) {
 	u := &User{}
 	var settings string
-	if err := sc.Scan(&u.ID, &u.Name, &u.APIPasswordHash, &u.FeverKey, &settings); err != nil {
+	if err := sc.Scan(&u.ID, &u.Name, &u.APIPasswordHash, &u.FeverKeyDigest, &settings); err != nil {
 		return nil, err
 	}
 	u.Settings = []byte(settings)
@@ -141,25 +143,42 @@ func FeverKey(name, password string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// UserByFeverKey returns the user whose Fever key is key, or ErrNotFound. An
-// empty key belongs to nobody.
+// FeverKeyDigest returns the value stored for a user's Fever key.
+func FeverKeyDigest(name, password string) string {
+	return digestFeverKey(FeverKey(name, password))
+}
+
+func digestFeverKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+// UserByFeverKey finds the user by the normalized key sent by a Fever client.
+// A key that matches no stored digest returns ErrNotFound.
 func (s *Store) UserByFeverKey(ctx context.Context, key string) (*User, error) {
 	if key == "" {
 		return nil, fmt.Errorf("store: user by Fever key: %w", ErrNotFound)
 	}
+	digest := digestFeverKey(key)
 	u, err := scanUser(s.queryRow(ctx, `
-		SELECT id, name, api_password_hash, fever_key, settings FROM users WHERE fever_key = ?`, key))
+		SELECT id, name, api_password_hash, fever_key, settings FROM users WHERE fever_key = ? AND fever_key <> ''`, digest))
 	if err != nil {
 		return nil, fmt.Errorf("store: user by Fever key: %w", err)
+	}
+	if subtle.ConstantTimeCompare([]byte(u.FeverKeyDigest), []byte(digest)) != 1 {
+		return nil, fmt.Errorf("store: user by Fever key: %w", ErrNotFound)
 	}
 	return u, nil
 }
 
 // SetAPIPasswordHash replaces the hash of the API password of a user, and
-// with it the Fever key made of the same password (see FeverKey). The tokens
+// with it the digest of the Fever key made from the same password. The tokens
 // issued for the old password stop working.
-func (s *Store) SetAPIPasswordHash(ctx context.Context, userID int64, hash, feverKey string) error {
-	n, err := s.affected(ctx, `UPDATE users SET api_password_hash = ?, fever_key = ? WHERE id = ?`, hash, feverKey, userID)
+func (s *Store) SetAPIPasswordHash(ctx context.Context, userID int64, hash, feverDigest string) error {
+	n, err := s.affected(ctx, `UPDATE users SET api_password_hash = ?, fever_key = ? WHERE id = ?`, hash, feverDigest, userID)
 	if err != nil {
 		return fmt.Errorf("store: set API password of user %d: %w", userID, err)
 	}
