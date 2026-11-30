@@ -255,9 +255,9 @@ var (
 )
 
 // toUTF8 returns the document as UTF-8 without what precedes its first tag.
-// The encoding is taken from the byte order mark, then from the HTTP
-// Content-Type, then from the XML declaration; a document that claims
-// nothing and is not UTF-8 is read as windows-1252.
+// The byte order mark and HTTP charset take precedence. Then look for
+// UTF-16 opening markup or an ASCII XML declaration. An undeclared document
+// with invalid UTF-8 falls back to windows-1252.
 func toUTF8(data []byte, contentType string) []byte {
 	declared := ""
 	switch {
@@ -272,6 +272,15 @@ func toUTF8(data []byte, contentType string) []byte {
 	if declared == "" {
 		if _, params, err := mime.ParseMediaType(contentType); err == nil {
 			declared = params["charset"]
+		}
+	}
+	if declared == "" && len(data) >= 4 {
+		// Match two UTF-16 code units so a stray NUL near '<' is tolerated.
+		switch {
+		case data[0] == '<' && data[1] == 0 && data[2] >= '!' && data[2] <= '~' && data[3] == 0:
+			declared = "utf-16le"
+		case data[0] == 0 && data[1] == '<' && data[2] == 0 && data[3] >= '!' && data[3] <= '~':
+			declared = "utf-16be"
 		}
 	}
 	if declared == "" {

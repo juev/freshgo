@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/text/encoding/unicode"
 )
 
 const referenceDir = "../../testdata/reference"
@@ -355,6 +357,51 @@ func TestParseEncodings(t *testing.T) {
 	f, err := Parse([]byte(body("", "caf\xe9")), Options{})
 	if err != nil || len(f.Items) != 1 || f.Items[0].Title != "café" {
 		t.Errorf("undeclared single-byte text: %v, %+v", err, f)
+	}
+}
+
+func TestParseUTF16WithoutBOM(t *testing.T) {
+	const document = `<rss version="2.0"><channel><title>T</title><item><title>Привет, café</title></item></channel></rss>`
+	for name, tt := range map[string]struct {
+		declaration string
+		endianness  unicode.Endianness
+	}{
+		"little endian":       {`<?xml version="1.0" encoding="UTF-16LE"?>`, unicode.LittleEndian},
+		"big endian":          {`<?xml version="1.0" encoding="UTF-16BE"?>`, unicode.BigEndian},
+		"without declaration": {"", unicode.BigEndian},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := unicode.UTF16(tt.endianness, unicode.IgnoreBOM).NewEncoder().Bytes([]byte(tt.declaration + document))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := Parse(data, Options{ContentType: "application/rss+xml"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f.Items) != 1 || f.Items[0].Title != "Привет, café" {
+				t.Errorf("items = %+v, want title %q", f.Items, "Привет, café")
+			}
+		})
+	}
+}
+
+func TestParseUTF8WithStrayNULNearMarkup(t *testing.T) {
+	const document = `<rss version="2.0"><channel><title>T</title><item><title>Привет, café</title></item></channel></rss>`
+	for name, tt := range map[string]struct{ document, contentType string }{
+		"before opening tag":         {"\x00" + document, ""},
+		"after opening byte":         {"<\x00" + document[1:], ""},
+		"HTTP wins over UTF-16 hint": {"<\x00r\x00" + document[2:], "text/xml; charset=UTF-8"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, err := Parse([]byte(tt.document), Options{ContentType: tt.contentType})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f.Items) != 1 || f.Items[0].Title != "Привет, café" {
+				t.Errorf("items = %+v, want title %q", f.Items, "Привет, café")
+			}
+		})
 	}
 }
 
