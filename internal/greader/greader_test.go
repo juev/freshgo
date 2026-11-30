@@ -639,6 +639,108 @@ func TestAccess(t *testing.T) {
 	})
 }
 
+func TestUnsubscribeBatchValidatesBeforeDeleting(t *testing.T) {
+	eachEngine(t, func(t *testing.T, w *world) {
+		other := w.user("bob", "")
+		tests := []struct {
+			name    string
+			streams func(valid, foreign *store.Feed) []string
+		}{
+			{"unknown first", func(valid, _ *store.Feed) []string {
+				return []string{"feed/999999", "feed/" + strconv.FormatInt(valid.ID, 10)}
+			}},
+			{"unknown last", func(valid, _ *store.Feed) []string {
+				return []string{"feed/" + strconv.FormatInt(valid.ID, 10), "feed/999999"}
+			}},
+			{"non-feed first", func(valid, _ *store.Feed) []string {
+				return []string{"user/-/label/missing", "feed/" + strconv.FormatInt(valid.ID, 10)}
+			}},
+			{"non-feed last", func(valid, _ *store.Feed) []string {
+				return []string{"feed/" + strconv.FormatInt(valid.ID, 10), "user/-/label/missing"}
+			}},
+			{"foreign feed first", func(valid, foreign *store.Feed) []string {
+				return []string{"feed/" + strconv.FormatInt(foreign.ID, 10), "feed/" + strconv.FormatInt(valid.ID, 10)}
+			}},
+			{"duplicate by id and URL", func(valid, _ *store.Feed) []string {
+				return []string{"feed/" + strconv.FormatInt(valid.ID, 10), "feed/" + valid.URL}
+			}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				feed := w.feed(w.alice, &store.Feed{Name: "Valid", Priority: priorityMain})
+				foreign := w.feed(other, &store.Feed{Name: "Foreign", Priority: priorityMain})
+				form := url.Values{"ac": {"unsubscribe"}}
+				form["s"] = tt.streams(feed, foreign)
+				status, body := w.post(w.auth, "/reader/api/0/subscription/edit", form.Encode())
+				if status != http.StatusBadRequest {
+					t.Fatalf("unsubscribe status = %d, body %q, want 400", status, body)
+				}
+				assertSubscriptionListed(t, w, feed.ID, true)
+				if tt.name == "foreign feed first" {
+					assertSubscriptionListedAs(t, w, w.login("bob"), foreign.ID, true)
+				}
+			})
+		}
+
+		t.Run("empty body stream does not fall back to query", func(t *testing.T) {
+			feed := w.feed(w.alice, &store.Feed{Name: "Valid", Priority: priorityMain})
+			id := strconv.FormatInt(feed.ID, 10)
+			status, body := w.post(w.auth, "/reader/api/0/subscription/edit?s=feed/"+id, "ac=unsubscribe&s=feed/"+id+"&s=")
+			if status != http.StatusBadRequest {
+				t.Fatalf("unsubscribe status = %d, body %q, want 400", status, body)
+			}
+			assertSubscriptionListed(t, w, feed.ID, true)
+		})
+
+		t.Run("successful batch by ID and URL", func(t *testing.T) {
+			byID := w.feed(w.alice, &store.Feed{Name: "ID", Priority: priorityMain})
+			byURL := w.feed(w.alice, &store.Feed{Name: "URL", URL: "https://example.org/by-url", Priority: priorityMain})
+			form := url.Values{"ac": {"unsubscribe"}, "s": {"feed/" + strconv.FormatInt(byID.ID, 10), "feed/" + byURL.URL}}
+			if status, body := w.post(w.auth, "/reader/api/0/subscription/edit", form.Encode()); status != http.StatusOK {
+				t.Fatalf("unsubscribe status = %d, body %q, want 200", status, body)
+			}
+			assertSubscriptionListed(t, w, byID.ID, false)
+			assertSubscriptionListed(t, w, byURL.ID, false)
+		})
+	})
+}
+
+func assertSubscriptionListed(t *testing.T, w *world, feedID int64, want bool) {
+	t.Helper()
+	assertSubscriptionListedAs(t, w, w.auth, feedID, want)
+}
+
+func assertSubscriptionListedAs(t *testing.T, w *world, auth string, feedID int64, want bool) {
+	t.Helper()
+	var response struct {
+		Subscriptions []struct {
+			ID string `json:"id"`
+		} `json:"subscriptions"`
+	}
+	status, body := w.get(auth, "/reader/api/0/subscription/list?output=json")
+	if status != http.StatusOK {
+		t.Fatalf("subscription list status = %d, body %q", status, body)
+	}
+	if err := json.Unmarshal([]byte(body), &response); err != nil {
+		t.Fatalf("subscription list: %v in %s", err, body)
+	}
+	wantID := "feed/" + strconv.FormatInt(feedID, 10)
+	found := false
+	for _, subscription := range response.Subscriptions {
+		if subscription.ID == wantID {
+			found = true
+			break
+		}
+	}
+	if found != want {
+		if want {
+			t.Errorf("subscription list does not contain %s", wantID)
+		} else {
+			t.Errorf("subscription list still contains %s", wantID)
+		}
+	}
+}
+
 // R13: the list of subscriptions names the icon of every feed at the public
 // address of the server, or at the address of the request without one.
 func TestIconAddresses(t *testing.T) {
