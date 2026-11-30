@@ -37,9 +37,14 @@ var internalRanges = prefixes(
 	"224.0.0.0/4",     // multicast
 	"240.0.0.0/4",     // reserved, broadcast
 	"::/96",           // IPv4-compatible, unspecified, loopback
+	"::ffff:0:0:0/96", // deprecated IPv4-translated
 	"64:ff9b:1::/48",  // local-use NAT64
+	"100::/64",        // discard-only
 	"2001::/32",       // Teredo
+	"2001:2::/48",     // benchmarking
 	"2001:db8::/32",   // documentation
+	"3fff::/20",       // documentation
+	"5f00::/16",       // SRv6 SIDs
 	"fc00::/7",        // unique local
 	"fe80::/10",       // link-local
 	"fec0::/10",       // deprecated site-local
