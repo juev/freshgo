@@ -277,20 +277,27 @@ var feedPrefixes = regexp.MustCompile(`^(feed/)+`)
 // "s": "ac" is the action, "t" the titles, "a" the category to move to.
 func (h *Handler) subscriptionEdit(ctx context.Context, q *request) error {
 	// A single stream and title may come in the query, several in the body.
+	action := q.either("ac")
 	streams, titles := q.posted("s"), q.posted("t")
-	if q.post("s") == "" && q.get("s") != "" {
-		streams = []string{q.get("s")}
+	if s := q.get("s"); s != "" && q.post("s") == "" && (action != "unsubscribe" || len(streams) == 0) {
+		streams = []string{s}
 	}
 	if q.post("t") == "" && q.get("t") != "" {
 		titles = []string{q.get("t")}
 	}
-	action := q.either("ac")
 	if len(streams) == 0 || (action != "subscribe" && action != "unsubscribe" && action != "edit") {
 		return errBadRequest
 	}
 	lib, err := h.library(ctx, q.user)
 	if err != nil {
 		return err
+	}
+	if action == "unsubscribe" {
+		if err := h.unsubscribeFeeds(ctx, q.user.ID, lib, streams); err != nil {
+			return err
+		}
+		done(q.w)
+		return nil
 	}
 
 	// A feed lives in one category: the one to add it to or, when it is
@@ -355,16 +362,6 @@ func (h *Handler) subscriptionEdit(ctx context.Context, q *request) error {
 				h.log.Warn("subscription failed", "user", q.user.Name, "error", err)
 				return errBadRequest
 			}
-		case "unsubscribe":
-			if feed == nil {
-				return errBadRequest
-			}
-			// Gone already when the request names the feed twice.
-			if err := h.db.DeleteFeed(ctx, q.user.ID, feed.ID); errors.Is(err, store.ErrNotFound) {
-				return errBadRequest
-			} else if err != nil {
-				return err
-			}
 		case "edit":
 			if feed == nil {
 				// FreshRSS looks a feed up by its address, and takes a
@@ -389,6 +386,36 @@ func (h *Handler) subscriptionEdit(ctx context.Context, q *request) error {
 		}
 	}
 	done(q.w)
+	return nil
+}
+
+func (h *Handler) unsubscribeFeeds(ctx context.Context, userID int64, lib *library, streams []string) error {
+	ids := make([]int64, 0, len(streams))
+	seen := make(map[int64]bool, len(streams))
+	for _, stream := range streams {
+		if !strings.HasPrefix(stream, feedPrefix) {
+			return errBadRequest
+		}
+		address := feedPrefixes.ReplaceAllString(stream, "")
+		var feed *store.Feed
+		if id, ok := numeric(address); ok {
+			feed = lib.byID[id]
+		} else {
+			feed = lib.feedAt(address)
+		}
+		if feed == nil || seen[feed.ID] {
+			return errBadRequest
+		}
+		seen[feed.ID] = true
+		ids = append(ids, feed.ID)
+	}
+	for i := len(ids) - 1; i >= 0; i-- {
+		if err := h.db.DeleteFeed(ctx, userID, ids[i]); errors.Is(err, store.ErrNotFound) {
+			return errBadRequest
+		} else if err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
