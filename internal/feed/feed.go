@@ -56,6 +56,7 @@ type Item struct {
 	// The values identifiers are computed from, in the form SimplePie hands
 	// them to FreshRSS: text HTML-encoded, the date as a decimal Unix time.
 	id, permalink, date, title, content string
+	previousDate                        *string
 }
 
 // Enclosure is a media file attached to an item. Field values are kept
@@ -745,9 +746,17 @@ func (p *parser) item(n *node) *Item {
 	}
 	if raw := r.date(); raw != "" {
 		// A date that reads as the epoch is no date for SimplePie.
-		if t, ok := parseDate(raw, p.location); ok && t != 0 {
+		previous, _ := parseDate(raw, p.location)
+		if t := additionalFeedDate(raw, p.location, previous); t != 0 {
 			it.Published = t
 			it.date = strconv.FormatInt(t, 10)
+			if previous != t {
+				old := ""
+				if previous != 0 {
+					old = strconv.FormatInt(previous, 10)
+				}
+				it.previousDate = &old
+			}
 		}
 	}
 	it.Title = plainText(it.title)

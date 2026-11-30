@@ -42,6 +42,61 @@ var (
 	looseZone   = regexp.MustCompile(`\s([A-Za-z]{1,5})$`)
 )
 
+var (
+	dateCommaTime      = regexp.MustCompile(`,[ \t]*([0-9]{1,2}:[0-9]{2})`)
+	dateDottedMonth    = regexp.MustCompile(`(?i)\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.`)
+	dateDottedMeridiem = regexp.MustCompile(`(?i)\b[ap]\.m\.$`)
+	dateOrdinalDay     = regexp.MustCompile(`(?i)\b([0-9]{1,2})(?:st|nd|rd|th)\b`)
+	dateShortYear      = regexp.MustCompile(`^([0-9]{1,2})([./])([0-9]{1,2})([./])([0-9]{2})([ \t].*)?$`)
+	dateZoneBeforeYear = regexp.MustCompile(`^([A-Za-z]{3} [A-Za-z]{3} +[0-9]{1,2}) ([0-9]{2}:[0-9]{2}:[0-9]{2}) (\S+) ([0-9]{4})$`)
+	dateOffsetAndZulu  = regexp.MustCompile(`[+-][0-9]{2}:[0-9]{2}Z$`)
+	dateMidnightZone   = regexp.MustCompile(`(?i)([ \t]+(?:UTC|GMT|UT))$`)
+
+	additionalDateLayouts = append([]string{
+		"Monday 2 January 2006", "Mon, Jan 2 2006", "Mon, January 2, 2006", "Jan 2006",
+	}, looseDates...)
+)
+
+// additionalFeedDate covers absolute dates accepted by FreshRSS that were
+// missed by the original parser. The original result is kept for GUID
+// matching during refresh.
+func additionalFeedDate(date string, location *time.Location, previous int64) int64 {
+	date = strings.TrimSpace(date)
+	if previous != 0 {
+		// SimplePie sends lowercase z to PHP, which truncates fractions.
+		if strings.HasSuffix(date, "z") && strings.Contains(date, ".") {
+			if t, err := time.Parse(time.RFC3339Nano, strings.ToUpper(date)); err == nil {
+				return t.Unix()
+			}
+		}
+		return previous
+	}
+	if dateOffsetAndZulu.MatchString(date) {
+		if t, ok := parseW3C(strings.TrimSuffix(date, "Z")); ok {
+			return t
+		}
+	}
+	date = dateZoneBeforeYear.ReplaceAllString(date, "${1} ${4} ${2} ${3}")
+	date = dateCommaTime.ReplaceAllString(date, " ${1}")
+	date = dateDottedMonth.ReplaceAllString(date, "${1}")
+	date = dateDottedMeridiem.ReplaceAllStringFunc(date, func(meridiem string) string {
+		return strings.ToLower(meridiem[:1]) + "m"
+	})
+	date = dateOrdinalDay.ReplaceAllString(date, "${1}")
+	if m := dateShortYear.FindStringSubmatch(date); m != nil && m[2] == m[4] && (m[2] == "/" || atoi(m[1]) > 23) {
+		century := "20"
+		if atoi(m[5]) >= 70 {
+			century = "19"
+		}
+		date = m[1] + m[2] + m[3] + m[4] + century + m[5] + m[6]
+	}
+	if !strings.Contains(date, ":") {
+		date = dateMidnightZone.ReplaceAllString(date, " 00:00${1}")
+	}
+	t, _ := strtotime(date, location, additionalDateLayouts)
+	return t
+}
+
 // cutZulu removes a Z that directly follows the time.
 func cutZulu(date string) (string, bool) {
 	n := len(date)
@@ -166,7 +221,7 @@ func parseNamed(date string) (int64, bool) {
 // recognize and the dates of scraped pages.
 func Strtotime(date string, location *time.Location) (int64, bool) {
 	date = strings.TrimSpace(date)
-	if t, ok := strtotime(date, location); ok {
+	if t, ok := strtotime(date, location, looseDates); ok {
 		return t, true
 	}
 	if t, ok := parseNamed(date); ok {
@@ -176,7 +231,7 @@ func Strtotime(date string, location *time.Location) (int64, bool) {
 	return parseW3C(strings.ToUpper(date))
 }
 
-func strtotime(date string, location *time.Location) (int64, bool) {
+func strtotime(date string, location *time.Location, layouts []string) (int64, bool) {
 	if seconds, ok := strings.CutPrefix(date, "@"); ok {
 		t, err := strconv.ParseInt(seconds, 10, 64)
 		return t, err == nil
@@ -203,7 +258,7 @@ func strtotime(date string, location *time.Location) (int64, bool) {
 	if zoned {
 		location = time.UTC
 	}
-	for _, d := range looseDates {
+	for _, d := range layouts {
 		for _, clock := range looseTimes {
 			if t, err := time.ParseInLocation(d+clock, date, location); err == nil {
 				return t.Unix() - int64(offset), true

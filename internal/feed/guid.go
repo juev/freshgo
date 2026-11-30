@@ -190,6 +190,17 @@ func (it *Item) guid(criteria string) string {
 	return guid
 }
 
+// PreviousDateGUID returns the GUID used before a date correction, when
+// this item's current GUID was assigned by the same criterion.
+func (it *Item) PreviousDateGUID(criteria string) string {
+	if it.previousDate == nil || it.GUID != it.guid(criteria) {
+		return ""
+	}
+	previous := *it
+	previous.date = *it.previousDate
+	return previous.guid(criteria)
+}
+
 // AssignGUIDs sets the GUID of every item by the feed's uniqueness criteria
 // (feed.attributes.unicityCriteria; legacy hasBadGuids means "link").
 //
