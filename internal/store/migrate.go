@@ -28,6 +28,36 @@ type migration struct {
 // what SQL cannot compute. They run after the SQL, in its transaction.
 var migrationSteps = map[int]func(ctx context.Context, tx *Store) error{
 	16: func(ctx context.Context, tx *Store) error { return tx.indexAllTexts(ctx) },
+	21: migrateFeverKeys,
+}
+
+func migrateFeverKeys(ctx context.Context, tx *Store) error {
+	type userDigest struct {
+		id     int64
+		digest string
+	}
+	rows, err := tx.query(ctx, "SELECT id, fever_key_legacy FROM users WHERE fever_key_legacy <> ''")
+	if err != nil {
+		return err
+	}
+	digests, err := collect(rows, func(row scanner) (userDigest, error) {
+		var key string
+		var id int64
+		if err := row.Scan(&id, &key); err != nil {
+			return userDigest{}, err
+		}
+		return userDigest{id: id, digest: digestFeverKey(key)}, nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, user := range digests {
+		if _, err := tx.exec(ctx, "UPDATE users SET fever_key = ? WHERE id = ?", user.digest, user.id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.exec(ctx, "ALTER TABLE users DROP COLUMN fever_key_legacy")
+	return err
 }
 
 // loadMigrations reads migrations/<engine>/NNNN_<name>.sql in version order.

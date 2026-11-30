@@ -76,7 +76,7 @@ func (w *world) system(change func(*store.System)) {
 // user creates a user whose API password is "<name>-password".
 func (w *world) user(name, settings string) *store.User {
 	w.t.Helper()
-	u := &store.User{Name: name, FeverKey: store.FeverKey(name, name+"-password"), Settings: json.RawMessage(settings)}
+	u := &store.User{Name: name, FeverKeyDigest: store.FeverKeyDigest(name, name+"-password"), Settings: json.RawMessage(settings)}
 	if err := w.db.CreateUser(context.Background(), u); err != nil {
 		w.t.Fatal(err)
 	}
@@ -196,6 +196,17 @@ func (w *world) entry(id int64) *store.Entry {
 		w.t.Fatalf("entry %d: %v, %v", id, got, err)
 	}
 	return got[0]
+}
+
+func TestStoredDigestIsNotAFeverCredential(t *testing.T) {
+	eachEngine(t, func(t *testing.T, w *world) {
+		if status, body := w.callWith(w.alice.FeverKeyDigest, "api", nil); status != http.StatusOK || !strings.Contains(body, `"auth":0`) {
+			t.Errorf("the stored digest as a key: status %d, body %q; want the refusal", status, body)
+		}
+		if status, body := w.callWith(w.key, "api", nil); status != http.StatusOK || !strings.Contains(body, `"auth":1`) {
+			t.Errorf("the Fever wire key: status %d, body %q; want access", status, body)
+		}
+	})
 }
 
 // A request is let in with the key of its user alone, and only while both

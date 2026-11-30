@@ -240,12 +240,12 @@ func TestUsersFromTheCommandLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			keys[name] = u.FeverKey
+			keys[name] = u.FeverKeyDigest
 		}
 		return keys
 	}
-	if got, want := feverKeys(), map[string]string{"alice": store.FeverKey("alice", "tr0ub4dor&3"), "bob": store.FeverKey("bob", "battery staple")}; !reflect.DeepEqual(got, want) {
-		t.Errorf("Fever keys after user create and user passwd = %v, want %v", got, want)
+	if got, want := feverKeys(), map[string]string{"alice": store.FeverKeyDigest("alice", "tr0ub4dor&3"), "bob": store.FeverKeyDigest("bob", "battery staple")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Fever key digests after user create and user passwd = %v, want %v", got, want)
 	}
 	if welcomed(session) {
 		t.Error("a browser logged in with the old password is still logged in after user passwd")

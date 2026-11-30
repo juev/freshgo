@@ -25,10 +25,10 @@ type User struct {
 	// APIPasswordHash is the bcrypt hash of the Google Reader API password,
 	// empty while API access is not set up.
 	APIPasswordHash string
-	// FeverKey is what a Fever client logs in with (see FeverKey), empty
-	// until the API password is set.
-	FeverKey string
-	Settings json.RawMessage
+	// FeverKeyDigest is the hex SHA-256 digest of the client's Fever key.
+	// It is empty until the API password is set.
+	FeverKeyDigest string
+	Settings       json.RawMessage
 }
 
 // Category groups feeds.
