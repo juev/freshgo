@@ -125,9 +125,11 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 	// Entries that repeat a GUID within the document are dropped: the first
 	// one, which is the last in the document, stands.
 	var (
-		guids   = make([]string, 0, len(doc.Items))
-		entries = make([]*store.Entry, 0, len(doc.Items))
-		listed  = map[string]bool{}
+		guids         = make([]string, 0, len(doc.Items))
+		entries       = make([]*store.Entry, 0, len(doc.Items))
+		listed        = map[string]bool{}
+		previousGUIDs map[int]string
+		previousCount map[string]int
 	)
 	for _, it := range doc.Items {
 		if listed[it.GUID] {
@@ -136,13 +138,43 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 		listed[it.GUID] = true
 		guids = append(guids, it.GUID)
 		entries = append(entries, entryFromItem(it, f, now))
+		if previous := it.PreviousDateGUID(used); previous != "" && previous != it.GUID {
+			if previousGUIDs == nil {
+				previousGUIDs = map[int]string{}
+				previousCount = map[string]int{}
+			}
+			previousGUIDs[len(entries)-1] = previous
+			previousCount[previous]++
+		}
 	}
 
 	// What is new and what has changed is decided, and the handlers run,
 	// before the transaction: a handler may take its time.
-	states, err := r.db.EntryStates(ctx, f.UserID, f.ID, guids)
+	lookups := guids
+	if len(previousGUIDs) != 0 {
+		lookups = slices.Clone(guids)
+		for i, previous := range previousGUIDs {
+			if previousCount[previous] != 1 || listed[previous] {
+				delete(previousGUIDs, i)
+				continue
+			}
+			lookups = append(lookups, previous)
+		}
+	}
+	states, err := r.db.EntryStates(ctx, f.UserID, f.ID, lookups)
 	if err != nil {
 		return result{}, err
+	}
+	// Reuse the prior GUID only for an unambiguous match of the feed content.
+	// Two items can share a prior GUID when both dates used to be missing.
+	for i, previous := range previousGUIDs {
+		e := entries[i]
+		if _, exists := states[e.GUID]; exists {
+			continue
+		}
+		if st, exists := states[previous]; exists && bytes.Equal(st.Hash, e.Hash) {
+			e.GUID, guids[i] = previous, previous
+		}
 	}
 	markUnread, ok := get[bool](attrs, "mark_updated_article_unread")
 	if !ok {
