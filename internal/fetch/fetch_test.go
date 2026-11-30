@@ -530,7 +530,7 @@ func TestRedirectToInternalAddressIsRefused(t *testing.T) {
 }
 
 func TestGuardAddresses(t *testing.T) {
-	g, err := newGuard([]string{"192.168.1.0/24", "10.0.0.5:8080", "[fd00::1]:443", "[::a00:2]:80", "fec0:0:0:5::/64"})
+	g, err := newGuard([]string{"192.168.1.0/24", "10.0.0.5:8080", "[fd00::1]:443", "[::a00:2]:80", "fec0:0:0:5::/64", "3fff:1::/32"})
 	if err != nil {
 		t.Fatalf("newGuard: %v", err)
 	}
@@ -563,6 +563,12 @@ func TestGuardAddresses(t *testing.T) {
 		{"198.51.100.1:80", false},
 		{"203.0.113.1:80", false},
 		{"[2001:db8::1]:80", false},
+		{"[100::1]:80", false},
+		{"[2001:2::1]:80", false},
+		{"[3fff::1]:80", false},
+		{"[3fff:1::1]:80", true},
+		{"[5f00::1]:80", false},
+		{"[::ffff:0:0:1]:80", false},
 		// IPv4 inside IPv6.
 		{"[::ffff:127.0.0.1]:80", false},
 		{"[::ffff:93.184.216.34]:80", true},
