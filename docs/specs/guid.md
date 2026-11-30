@@ -25,7 +25,7 @@ Out of scope: fetching (`internal/fetch`), storing and change detection (plan st
 - G12. Authors are the item's (`atom:author`, RSS `author`, `dc:creator`, `itunes:author`), else those of its `atom:source`, else the feed's; an author is known by name, or by e-mail without one. Tags are the category labels, split on commas, without repeats.
 - G13. Enclosures come from `media:group/media:content`, `media:content`, Atom `link rel="enclosure"` and RSS `enclosure`, one representation per `media:group`; only http(s) URLs are kept. The thumbnail is the item's first `media:thumbnail`. `Item.Attributes` gives both in the JSON shape of `entry.attributes`, values HTML-encoded as FreshRSS stores them.
 - G14. Items are returned from the end of the document to its beginning, the order in which FreshRSS stores them.
-- G15. The character encoding is taken from the byte order mark, then the HTTP `Content-Type`, then the XML declaration; a document that declares nothing and is not UTF-8 is read as windows-1252.
+- G15. The byte order mark takes precedence over the HTTP `Content-Type` charset. Without either, the parser recognizes UTF-16LE and UTF-16BE from the opening XML markup, then checks for an ASCII XML declaration. An undeclared document with invalid UTF-8 falls back to windows-1252.
 
 ## Scraped feeds
 
