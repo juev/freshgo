@@ -1,13 +1,17 @@
 {{define "content"}}
 <h1>{{.Heading}}</h1>
-<p>{{.T "keys.intro"}}</p>
-<p>{{.T "keys.notation"}}</p>
 {{if .Data.Failed}}<p class="alert" role="alert">{{.T "keys.failed"}}</p>{{end}}
 <form method="post" action="{{.URL "/settings/keys"}}" class="form keys">
 <p class="check">
 <input type="checkbox" id="single" name="single" value="1"{{if .Data.SingleKeys}} checked{{end}}>
 <label for="single">{{.T "keys.single"}}</label>
 </p>
+<details class="setting-group"{{if .Data.Failed}} open{{end}}>
+<summary>{{.T "keys.customize"}}</summary>
+<p>{{.T "keys.intro"}}</p>
+<p>{{.T "keys.notation"}}</p>
+{{/* Enter in a shortcut saves rather than resetting every key. */}}
+<input type="submit" hidden value="{{.T "keys.save"}}">
 <table>
 <thead>
 <tr><th scope="col">{{.T "keys.action"}}</th><th scope="col">{{.T "keys.key"}}</th><th scope="col">{{.T "keys.default"}}</th></tr>
@@ -20,9 +24,8 @@
 </tr>
 {{end}}</tbody>
 </table>
-<p>
-<button type="submit">{{.T "keys.save"}}</button>
-<button type="submit" name="reset" value="1">{{.T "keys.reset"}}</button>
-</p>
+<p><button type="submit" name="reset" value="1">{{.T "keys.reset"}}</button></p>
+</details>
+<p><button type="submit">{{.T "keys.save"}}</button></p>
 </form>
 {{end}}

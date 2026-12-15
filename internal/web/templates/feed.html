@@ -21,6 +21,8 @@
 {{end}}
 
 <form method="post" action="{{.URL "/subscriptions/feeds"}}/{{.Data.Feed.ID}}" enctype="multipart/form-data" class="form settings">
+{{/* Enter in the basic fields saves, rather than pressing Preview. */}}
+<input type="submit" hidden value="{{.T "keys.save"}}">
 <fieldset>
 <legend>{{.T "feed.general"}}</legend>
 <p>
@@ -32,18 +34,14 @@
 <input type="text" id="url" name="url" value="{{.Data.Feed.URL}}" inputmode="url" autocapitalize="off" spellcheck="false" required{{if .Data.Problem}} aria-describedby="form-problem"{{end}}>
 </p>
 <p>
-<label for="website">{{.T "feed.website"}}</label>
-<input type="text" id="website" name="website" value="{{.Data.Feed.Website}}" inputmode="url" autocapitalize="off" spellcheck="false">
-</p>
-<p>
-<label for="description">{{.T "feed.description"}}</label>
-<textarea id="description" name="description" rows="2">{{.Data.Feed.Description}}</textarea>
-</p>
-<p>
 <label for="category">{{.T "feed.category"}}</label>
 <select id="category" name="category">
 {{template "options" .Data.Categories}}</select>
 </p>
+</fieldset>
+
+<details class="setting-group">
+<summary>{{.T "feed.updates"}}</summary>
 <p>
 <label for="priority">{{.T "feed.priority"}}</label>
 <select id="priority" name="priority">
@@ -58,10 +56,18 @@
 <input type="checkbox" id="mute" name="mute" value="1"{{if .Data.Muted}} checked{{end}}>
 <label for="mute">{{.T "feed.mute"}}</label>
 </p>
-</fieldset>
+</details>
 
-<fieldset>
-<legend>{{.T "feed.icon"}}</legend>
+<details class="setting-group"{{if .Data.OpenIcon}} open{{end}}>
+<summary>{{.T "feed.icon"}}</summary>
+<p>
+<label for="website">{{.T "feed.website"}}</label>
+<input type="text" id="website" name="website" value="{{.Data.Feed.Website}}" inputmode="url" autocapitalize="off" spellcheck="false">
+</p>
+<p>
+<label for="description">{{.T "feed.description"}}</label>
+<textarea id="description" name="description" rows="2">{{.Data.Feed.Description}}</textarea>
+</p>
 <p>
 <label for="icon">{{.T "feed.icon.file"}}</label>
 <input type="file" id="icon" name="icon" accept="image/*">
@@ -72,10 +78,10 @@
 <label for="icon_reset">{{.T "feed.icon.reset"}}</label>
 </p>
 {{end}}
-</fieldset>
+</details>
 
-<fieldset>
-<legend>{{.T "feed.auth"}}</legend>
+<details class="setting-group">
+<summary>{{.T "feed.auth"}}</summary>
 <p>
 <label for="http_user">{{.T "feed.http-user"}}</label>
 <input type="text" id="http_user" name="http_user" value="{{.Data.HTTPUser}}" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -85,10 +91,10 @@
 <input type="password" id="http_password" name="http_password" autocomplete="off" aria-describedby="password-hint">
 <span class="hint" id="password-hint">{{.T "feed.http-password.hint"}}</span>
 </p>
-</fieldset>
+</details>
 
-<fieldset>
-<legend>{{.T "feed.fulltext"}}</legend>
+<details class="setting-group"{{if .Data.OpenFullText}} open{{end}}>
+<summary>{{.T "feed.fulltext"}}</summary>
 <p class="check">
 <input type="checkbox" id="path_entries_auto" name="path_entries_auto" value="1"{{if .Data.Automatic}} checked{{end}} aria-describedby="auto-hint">
 <label for="path_entries_auto">{{.T "feed.fulltext.auto"}}</label>
@@ -110,7 +116,8 @@
 </p>
 <p>
 <label for="path_entries_conditions">{{.T "feed.selector-conditions"}}</label>
-<textarea id="path_entries_conditions" name="path_entries_conditions" rows="3" spellcheck="false" aria-describedby="filters-hint">{{.Data.Conditions}}</textarea>
+<textarea id="path_entries_conditions" name="path_entries_conditions" rows="3" spellcheck="false" aria-describedby="conditions-hint">{{.Data.Conditions}}</textarea>
+<span class="hint" id="conditions-hint">{{.T "form.filters-hint"}}</span>
 </p>
 <p>
 <label for="content_action">{{.T "feed.content-action"}}</label>
@@ -118,10 +125,10 @@
 {{template "options" .Data.ContentAction}}</select>
 </p>
 <p><button type="submit" formaction="{{.URL "/subscriptions/feeds"}}/{{.Data.Feed.ID}}/preview">{{.T "feed.preview"}}</button></p>
-</fieldset>
+</details>
 
-<fieldset>
-<legend>{{.T "feed.reading"}}</legend>
+<details class="setting-group">
+<summary>{{.T "feed.reading"}}</summary>
 <p>
 <label for="filters_read">{{.T "form.filters-read"}}</label>
 <textarea id="filters_read" name="filters_read" rows="4" spellcheck="false" aria-describedby="filters-hint">{{.Data.FiltersRead}}</textarea>
@@ -139,30 +146,30 @@
 <input type="number" id="read_when_same_title_in_feed" name="read_when_same_title_in_feed" min="0" value="{{.Data.SameTitle}}" aria-describedby="empty-hint">
 <span class="hint" id="empty-hint">{{.T "form.empty-inherits"}}</span>
 </p>
-</fieldset>
+</details>
 
-{{if .Data.CanSummarise}}<fieldset>
-<legend>{{.T "feed.summaries"}}</legend>
+{{if .Data.CanSummarise}}<details class="setting-group">
+<summary>{{.T "feed.summaries"}}</summary>
 <p class="check">
 <input type="checkbox" id="summarise_long" name="summarise_long" value="1"{{if .Data.Summarise}} checked{{end}} aria-describedby="summarise-hint">
 <label for="summarise_long">{{.T "feed.summarise"}}</label>
 <span class="hint" id="summarise-hint">{{.T "feed.summarise.hint"}}</span>
 </p>
-</fieldset>
-<fieldset>
-<legend>{{.T "feed.suggestions"}}</legend>
+</details>
+<details class="setting-group">
+<summary>{{.T "feed.suggestions"}}</summary>
 <p>
 <label for="filters_suggest">{{.T "form.filters-suggest"}}</label>
 <textarea id="filters_suggest" name="filters_suggest" rows="3" spellcheck="false" aria-describedby="suggest-hint">{{.Data.FiltersSuggest}}</textarea>
 <span class="hint" id="suggest-hint">{{.T "form.filters-suggest.hint"}}</span>
 </p>
-</fieldset>
+</details>
 {{end}}
 {{template "retention" (dict "Retention" .Data.Retention "Units" .Data.Units "Inherit" true "Page" .)}}
 {{template "sorting" (dict "Sorts" .Data.Sorts "Orders" .Data.Orders "Page" .)}}
 
-<fieldset>
-<legend>{{.T "feed.source"}}</legend>
+<details class="setting-group">
+<summary>{{.T "feed.source"}}</summary>
 <p>
 <label for="kind">{{.T "feed.kind"}}</label>
 <select id="kind" name="kind">
@@ -195,10 +202,10 @@
 <input type="checkbox" id="unicity_forced" name="unicity_forced" value="1"{{if .Data.Forced}} checked{{end}}>
 <label for="unicity_forced">{{.T "feed.unicity.forced"}}</label>
 </p>
-</fieldset>
+</details>
 
-<fieldset>
-<legend>{{.T "feed.request"}}</legend>
+<details class="setting-group"{{if .Data.OpenRequest}} open{{end}}>
+<summary>{{.T "feed.request"}}</summary>
 <p>
 <label for="proxy_type">{{.T "feed.proxy"}}</label>
 <select id="proxy_type" name="proxy_type">
@@ -246,12 +253,13 @@
 <input type="number" id="timeout" name="timeout" min="0" value="{{.Data.Timeout}}">
 </p>
 {{template "ternary" (dict "Name" "ssl_verify" "Label" (.T "feed.ssl-verify") "Value" .Data.SSLVerify "Page" .)}}
-</fieldset>
+</details>
 
 <p><button type="submit">{{.T "keys.save"}}</button></p>
 </form>
 
-<h2>{{.T "form.actions"}}</h2>
+<details class="setting-group">
+<summary>{{.T "form.actions"}}</summary>
 <div class="feed-actions">
 <form method="post" action="{{.URL "/subscriptions/feeds"}}/{{.Data.Feed.ID}}/refresh">
 <button type="submit">{{.T "feed.refresh"}}</button>
@@ -273,5 +281,6 @@
 <p>{{.T "feed.delete.confirm"}}</p>
 <button type="submit">{{.T "form.delete"}}</button>
 </form>
+</details>
 </details>
 {{end}}

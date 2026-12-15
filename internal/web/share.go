@@ -290,10 +290,14 @@ type integrationRow struct {
 	// is stored. The token itself is not shown again.
 	Token    bool
 	HasToken bool
+	Remove   bool
+	Forget   bool
 }
 
 // integrationsPage is what the page of integrations shows.
 type integrationsPage struct {
+	AddName  string
+	AddURL   string
 	Rows     []integrationRow
 	Services []option
 	Problem  string
@@ -302,22 +306,35 @@ type integrationsPage struct {
 func (h *Handler) showIntegrations(w http.ResponseWriter, r *http.Request, status int, list []sharing, problem string) {
 	v := h.settingsView(r, "integrations")
 	page := integrationsPage{}
+	var draft url.Values
+	if problem != "" {
+		page.Problem = v.T(problem)
+		draft = r.PostForm
+		page.AddName = draft.Get("add_name")
+		page.AddURL = draft.Get("add_url")
+	}
 	for n, one := range list {
 		service := serviceByID(one.Type)
 		if service == nil {
 			continue
 		}
-		page.Rows = append(page.Rows, integrationRow{
+		row := integrationRow{
 			N: n, Type: one.Type, Service: service.name, Name: one.Name, URL: one.URL, Advanced: service.advanced, Help: service.help,
 			Token: one.Type == linkding, HasToken: one.Token != "",
-		})
+		}
+		if draft != nil {
+			i := strconv.Itoa(n)
+			row.Name = draft.Get("name-" + i)
+			row.URL = draft.Get("url-" + i)
+			row.Remove = draft.Has("remove-" + i)
+			row.Forget = draft.Has("forget-" + i)
+		}
+		page.Rows = append(page.Rows, row)
 	}
-	page.Services = []option{{"", v.T("integrations.choose"), true}}
+	kind := draft.Get("add_type")
+	page.Services = []option{{"", v.T("integrations.choose"), kind == ""}}
 	for _, service := range shareServices {
-		page.Services = append(page.Services, option{Value: service.id, Name: service.name})
-	}
-	if problem != "" {
-		page.Problem = v.T(problem)
+		page.Services = append(page.Services, option{Value: service.id, Name: service.name, On: service.id == kind})
 	}
 	v.Data = page
 	h.render(w, r, status, "integrations", v)
@@ -341,7 +358,6 @@ func serviceAddress(text string) (string, bool) {
 // saveIntegrations stores the services the form lists: those it keeps,
 // with their names and addresses, and one more when it names one.
 func (h *Handler) saveIntegrations(w http.ResponseWriter, r *http.Request) {
-	var shown []sharing
 	h.saveSettings(w, r, "/settings/integrations", func(form url.Values, s attrs) string {
 		// The services are kept as objects: FreshRSS has fields freshgo
 		// does not show.
@@ -385,8 +401,10 @@ func (h *Handler) saveIntegrations(w http.ResponseWriter, r *http.Request) {
 		if kind := form.Get("add_type"); kind != "" {
 			add(attrs{}, kind, form.Get("add_name"), form.Get("add_url"), form.Get("add_token"), false)
 		}
-		s.set("sharing", kept)
-		shown = readSharing(s)
+		// A retry must keep the stored row indices and the new service separate.
+		if problem == "" {
+			s.set("sharing", kept)
+		}
 		return problem
-	}, func(status int, _ attrs, problem string) { h.showIntegrations(w, r, status, shown, problem) })
+	}, func(status int, s attrs, problem string) { h.showIntegrations(w, r, status, readSharing(s), problem) })
 }

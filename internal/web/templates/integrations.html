@@ -4,8 +4,8 @@
 {{template "problem" .Data.Problem}}
 <form method="post" action="{{.URL "/settings/integrations"}}" class="form settings">
 {{range .Data.Rows}}
-<fieldset>
-<legend>{{.Service}}</legend>
+<details class="setting-group"{{if $.Data.Problem}} open{{end}}>
+<summary>{{.Service}}{{if and .Name (ne .Name .Service)}}: {{.Name}}{{end}}</summary>
 <p>
 <label for="name-{{.N}}">{{$.T "integrations.name"}}</label>
 <input type="text" id="name-{{.N}}" name="name-{{.N}}" value="{{.Name}}" maxlength="191">
@@ -24,15 +24,15 @@
 <span class="hint" id="token-hint-{{.N}}">{{if .HasToken}}{{$.T "integrations.token.stored"}}{{else}}{{$.T "integrations.token.hint"}}{{end}}</span>
 </p>
 {{if .HasToken}}<p class="check">
-<input type="checkbox" id="forget-{{.N}}" name="forget-{{.N}}" value="1">
+<input type="checkbox" id="forget-{{.N}}" name="forget-{{.N}}" value="1"{{if .Forget}} checked{{end}}>
 <label for="forget-{{.N}}">{{$.T "integrations.token.forget"}}</label>
 </p>{{end}}
 {{end}}
 <p class="check">
-<input type="checkbox" id="remove-{{.N}}" name="remove-{{.N}}" value="1">
+<input type="checkbox" id="remove-{{.N}}" name="remove-{{.N}}" value="1"{{if .Remove}} checked{{end}}>
 <label for="remove-{{.N}}">{{$.T "integrations.remove"}}</label>
 </p>
-</fieldset>
+</details>
 {{end}}
 <fieldset>
 <legend>{{.T "integrations.add"}}</legend>
@@ -41,14 +41,16 @@
 <select id="add_type" name="add_type">
 {{template "options" .Data.Services}}</select>
 </p>
+<details class="setting-group"{{if .Data.Problem}} open{{end}}>
+<summary>{{.T "integrations.account"}}</summary>
 <p>
 <label for="add_name">{{.T "integrations.name"}}</label>
-<input type="text" id="add_name" name="add_name" maxlength="191" aria-describedby="add-name-hint">
+<input type="text" id="add_name" name="add_name" value="{{.Data.AddName}}" maxlength="191" aria-describedby="add-name-hint">
 <span class="hint" id="add-name-hint">{{.T "integrations.name.hint"}}</span>
 </p>
 <p>
 <label for="add_url">{{.T "integrations.address"}}</label>
-<input type="text" id="add_url" name="add_url" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="add-url-hint">
+<input type="text" id="add_url" name="add_url" value="{{.Data.AddURL}}" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="add-url-hint">
 <span class="hint" id="add-url-hint">{{.T "integrations.address.hint"}}</span>
 </p>
 <p>
@@ -56,6 +58,7 @@
 <input type="password" id="add_token" name="add_token" autocomplete="off" aria-describedby="add-token-hint">
 <span class="hint" id="add-token-hint">{{.T "integrations.token.hint"}}</span>
 </p>
+</details>
 </fieldset>
 <p><button type="submit">{{.T "keys.save"}}</button></p>
 </form>

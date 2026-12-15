@@ -177,6 +177,8 @@ type feedPage struct {
 	Icon       string
 	CustomIcon bool
 	Problem    string
+	// A preview and a warning about an imported proxy may appear together.
+	OpenFullText, OpenRequest, OpenIcon bool
 }
 
 // ownFeed finds the feed a request names among those of the user.
@@ -339,7 +341,18 @@ func (h *Handler) showFeed(w http.ResponseWriter, r *http.Request, status int, f
 	// A feed may have come from FreshRSS with a kind of proxy that fails
 	// every refresh: said here rather than left to the failures.
 	if page.Problem == "" && errors.Is(fetch.FeedProxy(f.Attributes), fetch.ErrUnsupportedProxy) {
-		page.Problem = v.T("feed.problem.proxy")
+		page.Problem = "feed.problem.proxy"
+	}
+	switch page.Problem {
+	case "feed.problem.proxy":
+		page.OpenRequest = true
+	case "feed.problem.selector", "feed.problem.filter":
+		page.OpenFullText = true
+	case "sub.problem.icon", "sub.problem.icon-large":
+		page.OpenIcon = true
+	}
+	if page.Problem != "" {
+		page.Problem = v.T(page.Problem)
 	}
 	page.Proxy, page.Cookie = curlText(curl[curlProxy]), curlText(curl[curlCookie])
 	_, page.CookieFile = curl[curlCookieFile]
@@ -799,8 +812,7 @@ func (h *Handler) saveFeed(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, errFormProblem):
-		v := h.view(r, "", "feed.heading")
-		h.showFeed(w, r, http.StatusBadRequest, edited, feedPage{Problem: v.T(problem)})
+		h.showFeed(w, r, http.StatusBadRequest, edited, feedPage{Problem: problem})
 	case errors.Is(err, store.ErrNotFound):
 		h.fail(w, r, http.StatusNotFound)
 	case err != nil:
@@ -844,7 +856,7 @@ func (h *Handler) previewFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := h.view(r, "", "feed.heading")
-	page := feedPage{}
+	page := feedPage{OpenFullText: true}
 	selector, automatic := strings.TrimSpace(r.PostForm.Get("path_entries")), r.PostForm.Get("path_entries_auto") != ""
 	switch {
 	case selector == "" && !automatic && h.refresher.Browser != nil && r.PostForm.Get("page_by_browser") != "":
@@ -895,10 +907,10 @@ func (h *Handler) checkFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		// Settings no request can be made by: a kind of proxy there is not.
-		h.showFeed(w, r, http.StatusOK, edited, feedPage{PreviewNote: v.T("feed.check.settings")})
+		h.showFeed(w, r, http.StatusOK, edited, feedPage{OpenRequest: true, PreviewNote: v.T("feed.check.settings")})
 		return
 	}
-	page := feedPage{}
+	page := feedPage{OpenRequest: true}
 	answered := map[string]bool{}
 	for _, c := range checks {
 		row := feedCheck{Way: v.T("feed.check.way." + c.Way), OK: c.Err == nil, Result: v.T("feed.check.ok")}

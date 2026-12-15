@@ -590,6 +590,16 @@
 		}
 	};
 
+	// ---- Settings ----
+
+	// Reveal invalid controls before the browser tries to focus them.
+	document.addEventListener('invalid', (event) => {
+		const group = event.target.closest('details.setting-group');
+		if (group) {
+			group.open = true;
+		}
+	}, true);
+
 	// ---- Notifications ----
 
 	// The button of the profile asks the browser for permission and

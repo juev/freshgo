@@ -124,6 +124,23 @@ func TestSharing(t *testing.T) {
 			t.Errorf("sharing after a refused form = %v", got)
 		}
 
+		// A refused addition stays in the add controls; existing rows keep their indices.
+		form = s.formAt("/settings/integrations", "/settings/integrations")
+		form.Set("remove-0", "1")
+		form.Set("add_type", "shaarli")
+		form.Set("add_name", "Links")
+		form.Set("add_url", "shaarli.example")
+		a = s.post("/settings/integrations", form)
+		retry := formValues(t, a.body)
+		if a.status != http.StatusBadRequest || retry.Get("add_type") != "shaarli" || retry.Get("add_name") != "Links" || retry.Get("add_url") != "shaarli.example" || retry.Get("remove-0") != "1" || retry.Get("url-2") != "https://wallabag.example" || !strings.Contains(a.body, "<details class=\"setting-group\" open>\n<summary>Service details</summary>") {
+			t.Fatal("the rejected draft is not editable in the original controls")
+		}
+		retry.Set("add_url", "https://shaarli.example")
+		s.follow("/settings/integrations", retry)
+		if got := s.formAt("/settings/integrations", "/settings/integrations"); got.Get("name-0") != "Clipboard" || got.Get("url-1") != "https://wallabag.example" || got.Get("url-2") != "https://shaarli.example" {
+			t.Error("correcting the address did not save the requested services")
+		}
+
 		// What import makes of the setting after a service was removed in
 		// FreshRSS: the keys of the PHP array no longer count from zero.
 		s.setting("alice", "sharing", map[string]any{

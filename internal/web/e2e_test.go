@@ -870,6 +870,7 @@ func TestE2EKeysPage(t *testing.T) {
 		b.press("g", "k")
 		b.until("the page of keys", `location.pathname === '/settings/keys' && document.getElementById('key-star')`)
 		b.accessible("the page of keys")
+		b.toggleGroup("#key-star")
 		b.tabTo("#key-star")
 		b.press(kb.End, kb.Backspace, "x", kb.Enter)
 		b.until("the keys saved", `document.getElementById('messages').textContent.includes('Keys saved.') && document.getElementById('key-star').value === 'x'`)
@@ -882,9 +883,10 @@ func TestE2EKeysPage(t *testing.T) {
 		// A key that is taken is refused and the field says so.
 		b.press("g", "k")
 		b.until("the page of keys", `location.pathname === '/settings/keys' && document.getElementById('key-star')`)
+		b.toggleGroup("#key-star")
 		b.tabTo("#key-star")
 		b.press(kb.End, kb.Backspace, "j", kb.Enter)
-		b.until("the key refused", `document.getElementById('key-star').getAttribute('aria-invalid') === 'true' && document.querySelector('[role="alert"]')`)
+		b.until("the key refused", `document.getElementById('key-star').getAttribute('aria-invalid') === 'true' && document.getElementById('key-star').checkVisibility() && document.querySelector('[role="alert"]')`)
 		b.accessible("the page of keys with a key refused")
 
 		// The second key of two may need Shift: Shift going down is no key.
@@ -1501,6 +1503,7 @@ func TestE2EShare(t *testing.T) {
 		b.accessible("the integrations")
 		b.tabTo("#add_type")
 		b.press("Mastodon")
+		b.toggleGroup("#add_url")
 		b.tabTo("#add_url")
 		b.press("https://social.example", kb.Enter)
 		b.until("the service stored", `document.querySelector('#messages').textContent.includes('Saved.') && document.querySelector('#name-0')`)
@@ -1535,6 +1538,7 @@ func TestE2EQueries(t *testing.T) {
 		b.press("Atom, all", kb.Enter)
 		b.until("the page of the saved query", `location.pathname === '/settings/queries/0' && document.querySelector('#messages').textContent.includes('Query saved.')`)
 		b.accessible("the page of a saved query")
+		b.toggleGroup("#share_rss")
 		b.tabTo("#share_rss")
 		b.press(" ")
 		b.tabTo(`form.settings button[type="submit"]`)
@@ -1598,6 +1602,16 @@ func TestE2ESettings(t *testing.T) {
 		b.press(kb.Enter)
 		b.until("the page of reading", `location.pathname === '/settings/reading'`)
 		b.accessible("the settings of reading, dark")
+		// A collapsed group must not silently block a save.
+		b.toggleGroup("#max_n_unread")
+		b.tabTo("#max_n_unread")
+		b.press("-1")
+		b.toggleGroup("#max_n_unread")
+		b.tabTo(`form[action$="/settings/reading"] button[type="submit"]`)
+		b.press(kb.Enter)
+		b.until("the invalid limit focused", `document.activeElement.id === 'max_n_unread' && document.activeElement.checkVisibility()`)
+		b.press(kb.End, kb.Backspace, kb.Backspace)
+		b.toggleGroup("#display_posts")
 		b.tabTo("#display_posts")
 		b.press(" ")
 		b.tabTo(`form[action$="/settings/reading"] button[type="submit"]`)
@@ -1606,6 +1620,15 @@ func TestE2ESettings(t *testing.T) {
 		if got := s.settings("alice")["display_posts"]; got != true {
 			t.Errorf("display_posts after the form = %v", got)
 		}
+
+		// Regenerating a public token does not submit a draft profile.
+		b.open("/settings/profile")
+		b.tabTo("#email")
+		b.press("invalid")
+		b.toggleGroup("#token")
+		b.tabTo(`button[form="regenerate"]`)
+		b.press(kb.Enter)
+		b.until("the token regenerated", `document.querySelector('#messages').textContent.includes('The token has changed') && document.querySelector('#token').value !== ''`)
 
 		// An administrator adds a user.
 		b.open("/admin/users")
@@ -1674,6 +1697,7 @@ func TestE2ESubscriptions(t *testing.T) {
 		b.accessible("the settings of a feed")
 
 		// The selector is tried and stored with Tab and Enter.
+		b.toggleGroup("#path_entries")
 		b.tabTo("#path_entries")
 		b.press("article")
 		b.tabTo(`button[formaction$="/preview"]`)
@@ -1683,6 +1707,10 @@ func TestE2ESubscriptions(t *testing.T) {
 		b.until("the preview focused and in view", `document.activeElement.matches('section.preview') && `+
 			`document.activeElement.getBoundingClientRect().top >= 0 && document.activeElement.getBoundingClientRect().top < window.innerHeight`)
 		b.accessible("the settings of a feed with a preview")
+		b.toggleGroup("#path_entries")
+		if read[bool](b, `document.querySelector('#path_entries').checkVisibility()`) {
+			t.Fatal("the full text group was not open after preview")
+		}
 		b.tabTo(`form.settings button[type="submit"]:not([formaction])`)
 		b.press(kb.Enter)
 		// The entry there is takes its text from its page at once.
@@ -1705,6 +1733,7 @@ func TestE2ESubscriptions(t *testing.T) {
 		b.tabTo("a.stream-settings")
 		b.press(kb.Enter)
 		b.until("the settings of the feed", `location.pathname === '/subscriptions/feeds/9'`)
+		b.toggleGroup(`form[action$="/reload"]`)
 		b.tabTo(`details.danger form[action$="/delete"] button, details.danger:last-of-type summary`)
 		if b.focus() != "summary" {
 			t.Fatalf("the button that unsubscribes can be reached before its question is open: focus on %s", b.focus())

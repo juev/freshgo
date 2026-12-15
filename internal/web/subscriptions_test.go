@@ -325,11 +325,14 @@ func (s *site) feedForm(id int64) url.Values {
 	s.t.Helper()
 	body := s.shown(fmt.Sprintf("/subscriptions/feeds/%d", id))
 	start := strings.Index(body, `class="form settings"`)
-	end := strings.Index(body, `<h2>Actions</h2>`)
-	if start < 0 || end < start {
+	if start < 0 {
 		s.t.Fatalf("no form of settings in\n%s", body)
 	}
-	return formValues(s.t, body[start:end])
+	form, _, ok := strings.Cut(body[start:], "</form>")
+	if !ok {
+		s.t.Fatal("unterminated feed settings form")
+	}
+	return formValues(s.t, form)
 }
 
 var (
@@ -688,6 +691,15 @@ func TestFeedFormSOCKS4(t *testing.T) {
 		}
 		if page := s.get("/subscriptions/feeds/1"); !strings.Contains(page.body, problem) {
 			t.Errorf("the page of a feed behind SOCKS4A does not say it fails:\n%s", page.body)
+		}
+		form = s.feedForm(1)
+		form.Del("path_entries_auto")
+		form.Del("path_entries")
+		preview := s.post("/subscriptions/feeds/1/preview", form)
+		for _, heading := range []string{"Full text of entries", "The request"} {
+			if !strings.Contains(preview.body, "<details class=\"setting-group\" open>\n<summary>"+heading+"</summary>") {
+				t.Errorf("preview with an unsupported proxy hides %s", heading)
+			}
 		}
 	})
 }

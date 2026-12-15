@@ -207,8 +207,12 @@ func TestProfile(t *testing.T) {
 			t.Errorf("profile after the form: %v %v", got["mail_login"], got["token"])
 		}
 		for name, form := range map[string]url.Values{"address": {"email": {"nobody"}}, "token": {"email": {""}, "token": {"with space"}}} {
-			if a := s.post("/settings/profile", form); a.status != http.StatusBadRequest {
+			a := s.post("/settings/profile", form)
+			if a.status != http.StatusBadRequest {
 				t.Errorf("a bad %s: status %d", name, a.status)
+			}
+			if open := strings.Contains(a.body, "<details class=\"setting-group\" open>\n<summary>Public feeds</summary>"); open != (name == "token") {
+				t.Errorf("a bad %s: public feeds open = %t", name, open)
 			}
 		}
 
