@@ -67,6 +67,7 @@ func TestE2EPasskeys(t *testing.T) {
 		// attribute (#216).
 		b.login("alice")
 		b.open("/settings/profile")
+		b.toggleGroup("#passkey-new")
 		b.until("the form of a passkey", `document.getElementById('passkey-add') && !document.getElementById('passkey-add').hidden && getComputedStyle(document.getElementById('passkey-needs-browser')).display === 'none'`)
 		b.run(chromedp.SendKeys("#passkey-new", "virtual key"), chromedp.Click("#passkey-register"))
 		b.until("the passkey listed", `document.querySelector('table.data') && document.querySelector('input[name=name][value="virtual key"]')`)
@@ -80,6 +81,7 @@ func TestE2EPasskeys(t *testing.T) {
 		// narrower, as the Russian page makes it (#217).
 		s.setting("alice", "language", "ru")
 		b.open("/settings/profile")
+		b.toggleGroup("#passkey-new")
 		if !read[bool](b, `(el => { if (!el) return false; const r = document.createRange(); r.selectNodeContents(el); return r.getClientRects().length === 1 })(document.querySelector('table.data td.date'))`) {
 			t.Error("the added date does not stay on one line")
 		}
@@ -118,6 +120,7 @@ func TestE2EPasskeys(t *testing.T) {
 		// With passwords on again, the last passkey may go.
 		s.system(func(sys *store.System) { sys.PasswordLoginOff = false })
 		b.open("/settings/profile")
+		b.toggleGroup("table.data")
 		b.tabTo(`table.data details.danger form[action$="/delete"] button, table.data details.danger summary`)
 		if b.focus() != "summary" {
 			t.Fatalf("the button that removes a passkey can be reached before its question is open: focus on %s", b.focus())

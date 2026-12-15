@@ -22,8 +22,8 @@
 <input type="text" id="search" name="search" value="{{.Data.Query.Search}}" autocapitalize="off" spellcheck="false">
 </p>
 {{template "sorting" (dict "Sorts" .Data.Sorts "Orders" .Data.Orders "Page" .)}}
-<fieldset>
-<legend>{{.T "query.sharing"}}</legend>
+<details class="setting-group"{{if .Data.Problem}} open{{end}}>
+<summary>{{.T "query.sharing"}}</summary>
 {{template "check" (dict "Name" "share_rss" "Label" (.T "query.share-rss") "On" .Data.Query.ShareRss)}}
 {{template "check" (dict "Name" "share_opml" "Label" (.T "query.share-opml") "On" .Data.Query.ShareOpml)}}
 <p>
@@ -40,7 +40,7 @@
 <input type="text" id="label_prefix" name="label_prefix" value="{{.Data.Query.UserLabelPrefix}}">
 </p>
 {{template "check" (dict "Name" "exclude_tags" "Label" (.T "query.exclude-tags") "On" .Data.Query.ExcludeArticleTags)}}
-</fieldset>
+</details>
 <p><button type="submit">{{.T "keys.save"}}</button></p>
 </form>
 

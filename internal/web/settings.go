@@ -427,9 +427,9 @@ type profilePage struct {
 	HasPassword, HasAPI, CanDelete bool
 	// TOTP says a login by password takes the code of an app as well;
 	// Setup is what turning that on shows, nil while it is on.
-	TOTP    bool
-	Setup   *totpSetup
-	Problem string
+	TOTP                  bool
+	Setup                 *totpSetup
+	Problem, ProblemGroup string
 	// CanDigest says the digest can be offered: letters can go out and the
 	// user has an address to send them to; Digest says it is on.
 	CanDigest, Digest bool
@@ -472,6 +472,11 @@ func (h *Handler) showProfile(w http.ResponseWriter, r *http.Request, status int
 	}
 	if problem != "" {
 		page.Problem = v.T(problem)
+		if problem == "settings.problem.token" {
+			page.ProblemGroup = "token"
+		} else if path, ok := strings.CutPrefix(r.URL.Path, "/settings/profile/"); ok {
+			page.ProblemGroup, _, _ = strings.Cut(path, "/")
+		}
 	}
 	v.Data = page
 	h.render(w, r, status, "profile", v)

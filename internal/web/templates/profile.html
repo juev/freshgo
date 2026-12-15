@@ -6,11 +6,6 @@
 <label for="email">{{.T "settings.email"}}</label>
 <input type="email" id="email" name="email" value="{{.Data.Email}}" autocomplete="email">
 </p>
-<p>
-<label for="token">{{.T "settings.token"}}</label>
-<input type="text" id="token" name="token" value="{{.Data.Token}}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="token-hint">
-<span class="hint" id="token-hint">{{.T "settings.token.hint"}}</span>
-</p>
 {{if .Data.CanDigest}}
 <p class="check">
 <input type="checkbox" id="digest" name="digest" value="1"{{if .Data.Digest}} checked{{end}} aria-describedby="digest-hint">
@@ -18,23 +13,31 @@
 <span class="hint" id="digest-hint">{{.T "settings.digest.hint"}}</span>
 </p>
 {{end}}
+<details class="setting-group"{{if eq .Data.ProblemGroup "token"}} open{{end}}>
+<summary>{{.T "settings.sharing"}}</summary>
+<p>
+<label for="token">{{.T "settings.token"}}</label>
+<input type="text" id="token" name="token" value="{{.Data.Token}}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="token-hint">
+<span class="hint" id="token-hint">{{.T "settings.token.hint"}}</span>
+</p>
+{{if .Data.Feed}}<p>{{.T "settings.token.links"}} <a href="{{.Data.Feed}}" hx-boost="false">RSS</a>, <a href="{{.Data.OPML}}" hx-boost="false">OPML</a>.</p>{{end}}
+<p><button form="regenerate" aria-describedby="regenerate-hint">{{.T "settings.token.regenerate"}}</button>
+<span class="hint" id="regenerate-hint">{{.T "settings.token.regenerate.hint"}}</span></p>
+</details>
 <p><button type="submit">{{.T "keys.save"}}</button></p>
 </form>
-{{if .Data.Feed}}<p>{{.T "settings.token.links"}} <a href="{{.Data.Feed}}" hx-boost="false">RSS</a>, <a href="{{.Data.OPML}}" hx-boost="false">OPML</a>.</p>{{end}}
-<form method="post" action="{{.URL "/settings/profile/token"}}" class="form">
-<p><button type="submit" aria-describedby="regenerate-hint">{{.T "settings.token.regenerate"}}</button>
-<span class="hint" id="regenerate-hint">{{.T "settings.token.regenerate.hint"}}</span></p>
-</form>
+<form id="regenerate" method="post" action="{{.URL "/settings/profile/token"}}"></form>
 
 {{if .Data.PushKey}}
-<h2>{{.T "settings.push"}}</h2>
-<div id="push" hidden>
+<details class="setting-group" id="push" hidden>
+<summary>{{.T "settings.push"}}</summary>
 <p><button type="button" id="push-toggle" data-key="{{.Data.PushKey}}" aria-pressed="false" aria-describedby="push-hint">{{.T "js.push.enable"}}</button>
 <span class="hint" id="push-hint">{{.T "settings.push.hint"}}</span></p>
-</div>
+</details>
 {{end}}
 
-<h2>{{.T "settings.password"}}</h2>
+<details class="setting-group"{{if eq .Data.ProblemGroup "password"}} open{{end}}>
+<summary>{{.T "settings.password"}}</summary>
 <form method="post" action="{{.URL "/settings/profile/password"}}" class="form">
 {{if .Data.HasPassword}}
 <p>
@@ -53,9 +56,11 @@
 </p>
 <p><button type="submit">{{.T "settings.password.submit"}}</button></p>
 </form>
+</details>
 
 {{if .Data.HasPassword}}
-<h2>{{.T "settings.totp"}}</h2>
+<details class="setting-group"{{if eq .Data.ProblemGroup "totp"}} open{{end}}>
+<summary>{{.T "settings.totp"}}</summary>
 <form method="post" action="{{.URL "/settings/profile/totp"}}" class="form">
 {{if .Data.TOTP}}
 <p>{{.T "settings.totp.on"}}</p>
@@ -77,10 +82,12 @@
 </p>
 <p><button type="submit">{{if .Data.TOTP}}{{.T "settings.totp.turn-off"}}{{else}}{{.T "settings.totp.turn-on"}}{{end}}</button></p>
 </form>
+</details>
 {{end}}
 
 {{if .Data.Passkeys.Show}}
-<h2>{{.T "settings.passkeys"}}</h2>
+<details class="setting-group"{{if eq .Data.ProblemGroup "passkeys"}} open{{end}}>
+<summary>{{.T "settings.passkeys"}}</summary>
 {{if .Data.Passkeys.Rows}}
 <table class="data">
 <thead><tr>
@@ -125,9 +132,11 @@
 {{else}}
 <p class="hint">{{.T "settings.passkeys.unavailable"}}</p>
 {{end}}
+</details>
 {{end}}
 
-<h2>{{.T "settings.api-password"}}</h2>
+<details class="setting-group"{{if eq .Data.ProblemGroup "api-password"}} open{{end}}>
+<summary>{{.T "settings.api-password"}}</summary>
 <form method="post" action="{{.URL "/settings/profile/api-password"}}" class="form">
 <p>
 <label for="api-new">{{.T "settings.api-password.new"}}</label>
@@ -136,6 +145,7 @@
 </p>
 <p><button type="submit">{{.T "settings.api-password.submit"}}</button></p>
 </form>
+</details>
 
 {{if .Data.CanDelete}}
 <h2>{{.T "settings.delete"}}</h2>

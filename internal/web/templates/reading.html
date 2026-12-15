@@ -2,8 +2,6 @@
 <h1>{{.Heading}}</h1>
 {{template "problem" .Data.Problem}}
 <form method="post" action="{{.URL "/settings/reading"}}" class="form settings">
-<fieldset>
-<legend>{{.T "settings.reading.list"}}</legend>
 <p>
 <label for="posts_per_page">{{.T "settings.posts-per-page"}}</label>
 <input type="number" id="posts_per_page" name="posts_per_page" min="1" max="500" value="{{index .Data.Text "posts_per_page"}}" required>
@@ -13,6 +11,8 @@
 <select id="default_view" name="default_view">
 {{template "options" (index .Data.Options "default_view")}}</select>
 </p>
+<details class="setting-group">
+<summary>{{.T "form.sorting"}}</summary>
 <p>
 <label for="sort">{{.T "sort.label"}}</label>
 <select id="sort" name="sort">
@@ -23,14 +23,17 @@
 <select id="sort_order" name="sort_order">
 {{template "options" (index .Data.Options "sort_order")}}</select>
 </p>
+</details>
+<details class="setting-group">
+<summary>{{.T "settings.reading.list"}}</summary>
 {{template "check" (dict "Name" "display_posts" "Label" (.T "settings.display-posts") "On" (index .Data.On "display_posts"))}}
 {{template "check" (dict "Name" "title_opens_website" "Label" (.T "settings.open-original") "On" (index .Data.On "title_opens_website"))}}
 {{template "check" (dict "Name" "auto_load_more" "Label" (.T "settings.auto-load-more") "On" (index .Data.On "auto_load_more"))}}
 {{template "check" (dict "Name" "hide_read_feeds" "Label" (.T "settings.hide-read-feeds") "On" (index .Data.On "hide_read_feeds"))}}
 {{template "check" (dict "Name" "show_fav_unread" "Label" (.T "settings.show-fav-unread") "On" (index .Data.On "show_fav_unread"))}}
-</fieldset>
-<fieldset>
-<legend>{{.T "feed.reading"}}</legend>
+</details>
+<details class="setting-group">
+<summary>{{.T "feed.reading"}}</summary>
 {{template "check" (dict "Name" "mark_article" "Label" (.T "settings.mark.article") "On" (index .Data.On "mark_article"))}}
 {{template "check" (dict "Name" "mark_reception" "Label" (.T "feed.read-upon-reception") "On" (index .Data.On "mark_reception"))}}
 {{template "check" (dict "Name" "mark_gone" "Label" (.T "feed.read-upon-gone") "On" (index .Data.On "mark_gone"))}}
@@ -45,9 +48,9 @@
 <label for="same_title_in_feed">{{.T "category.among"}}</label>
 <input type="number" id="same_title_in_feed" name="same_title_in_feed" min="1" value="{{index .Data.Text "same_title_in_feed"}}">
 </p>
-</fieldset>
-<fieldset>
-<legend>{{.T "settings.filters"}}</legend>
+</details>
+<details class="setting-group">
+<summary>{{.T "settings.filters"}}</summary>
 <p>
 <label for="filters_read">{{.T "form.filters-read"}}</label>
 <textarea id="filters_read" name="filters_read" rows="4" spellcheck="false" aria-describedby="filters-hint">{{index .Data.Text "filters_read"}}</textarea>
@@ -57,24 +60,24 @@
 <textarea id="filters_star" name="filters_star" rows="4" spellcheck="false" aria-describedby="filters-hint">{{index .Data.Text "filters_star"}}</textarea>
 <span class="hint" id="filters-hint">{{.T "form.filters-hint"}}</span>
 </p>
-</fieldset>
+</details>
 {{if index .Data.On "translating"}}
-<fieldset>
-<legend>{{.T "settings.suggesting"}}</legend>
+<details class="setting-group">
+<summary>{{.T "settings.suggesting"}}</summary>
 <p>
 <label for="filters_suggest">{{.T "form.filters-suggest"}}</label>
 <textarea id="filters_suggest" name="filters_suggest" rows="4" spellcheck="false" aria-describedby="suggest-hint">{{index .Data.Text "filters_suggest"}}</textarea>
 <span class="hint" id="suggest-hint">{{.T "form.filters-suggest.hint"}}</span>
 </p>
-</fieldset>
-<fieldset>
-<legend>{{.T "settings.translating"}}</legend>
+</details>
+<details class="setting-group"{{if .Data.Problem}} open{{end}}>
+<summary>{{.T "settings.translating"}}</summary>
 <p>
 <label for="translate_to">{{.T "settings.translate-to"}}</label>
 <select id="translate_to" name="translate_to">
 {{template "options" (index .Data.Options "translate_to")}}</select>
 </p>
-</fieldset>
+</details>
 {{end}}
 <p><button type="submit">{{.T "keys.save"}}</button></p>
 </form>

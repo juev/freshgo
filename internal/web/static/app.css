@@ -1269,6 +1269,23 @@ kbd {
 	margin: var(--space) 0;
 }
 
+.setting-group {
+	border-top: 1px solid var(--border);
+}
+
+.setting-group > summary {
+	overflow-wrap: anywhere;
+	padding: calc(var(--space) * 1.5) 0;
+	font-weight: 600;
+}
+
+/* Without scripts, show which closed group is blocking the form. */
+.form .setting-group:not([open]):has(:invalid) > summary::after {
+	content: " ⚠";
+	color: var(--danger);
+}
+
+.setting-group > summary,
 .form summary {
 	cursor: pointer;
 	color: var(--accent);

@@ -22,6 +22,8 @@
 <select id="darkMode" name="darkMode">
 {{template "options" (index .Data.Options "darkMode")}}</select>
 </p>
+<details class="setting-group">
+<summary>{{.T "settings.appearance"}}</summary>
 <p>
 <label for="content_width">{{.T "settings.width"}}</label>
 <select id="content_width" name="content_width">
@@ -32,6 +34,7 @@
 {{template "check" (dict "Name" "show_feed" "Label" (.T "settings.row.feed") "On" (index .Data.On "show_feed"))}}
 {{template "check" (dict "Name" "show_date" "Label" (.T "settings.row.date") "On" (index .Data.On "show_date"))}}
 </fieldset>
+</details>
 <p><button type="submit">{{.T "keys.save"}}</button></p>
 </form>
 {{end}}
