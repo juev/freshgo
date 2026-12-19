@@ -588,7 +588,7 @@
   "problems.hold.fresh": "its server called the last answer fresh until then (Cache-Control or Expires)",
   "problems.hold.period": "its refresh period",
   "problems.hold.retry-after": "its server asked not to be requested before then (Retry-After)",
-  "problems.hold.websub": "its WebSub hub delivers the new entries, so it is polled once a day",
+  "problems.hold.websub": "its WebSub hub delivers the new entries, so it is polled hourly",
   "problems.idle": "Nothing new for a month",
   "problems.muted": "Muted",
   "problems.never": "Never refreshed.",

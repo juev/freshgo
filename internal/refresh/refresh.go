@@ -48,7 +48,7 @@ type Refresher struct {
 	// Icons, when set, keeps the icons of refreshed feeds up to date.
 	Icons *favicon.Service
 	// WebSub, when set, subscribes to the hubs feeds announce. A feed whose
-	// hub delivers is then polled once a day only.
+	// hub delivers is then polled at most once an hour.
 	WebSub *websub.Service
 	// Browser, when set, reads the pages of the feeds that ask for it
 	// (page_by_browser) in place of a request: it returns the address a
@@ -381,7 +381,7 @@ func lastAttempt(f *store.Feed) int64 {
 }
 
 // pushedPeriod is how often a feed is polled while its hub delivers.
-const pushedPeriod = 24 * 3600
+const pushedPeriod = 3600
 
 // A feed without a period of its own is asked as often as it has published
 // entries within frequencyWindow, and at least once in the period the user
@@ -498,8 +498,8 @@ type Attempt struct {
 func next(f *store.Feed, published store.Published, now int64, limit int, pushed bool) Attempt {
 	ttl := period(f, published, now, limit)
 	a := Attempt{At: f.LastUpdate + int64(ttl) + 1, Hold: HoldPeriod}
-	if pushed && pushedPeriod > ttl {
-		a = Attempt{At: f.LastUpdate + pushedPeriod + 1, Hold: HoldWebSub}
+	if pushed && ttl <= pushedPeriod {
+		a = Attempt{At: f.LastUpdate + pushedPeriod, Hold: HoldWebSub}
 	}
 	if f.NotBefore > a.At {
 		// A feed whose last refresh failed has the pause of that failure;

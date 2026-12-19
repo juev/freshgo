@@ -23,7 +23,7 @@ Out of scope: subscriptions of an imported FreshRSS (its `PubSubHubbub/` directo
 - W5. `POST /websub/<key>` is a push. Its body, at most 3 MiB, has to be signed: `X-Hub-Signature: <method>=<hexadecimal HMAC of the body under the secret>` with `sha1`, `sha256`, `sha384` or `sha512`. Without a valid signature the answer is 403 and nothing changes. An unknown key is 410. An empty body is 422; a larger one 413.
 - W6. The address the pushed document gives as its own, or the one with `rel="self"` in a `Link` header, which overrules it, has to be the topic; otherwise the answer is 422 and nothing changes.
 - W7. A push is stored into the feed its subscription belongs to, as a poll would store it: new entries are added, changed ones rewritten, with the same extension points, rules and full-text retrieval. A feed that is muted, gone, or belongs to a disabled user takes nothing. Since a push lists only what is new, entries it does not list are not taken for gone and nothing is cleaned up; the feed does not count as polled; a failure mark of the feed is cleared. The answer is `Done: 1`. When the feed took nothing because it is gone or muted, the answer is 410 and the subscription is deleted.
-- W8. A hub is trusted from its first push that was stored until it fails or its lease runs out. A feed whose hub is trusted is polled once in 24 hours, or by its own period if that is longer; a forced refresh polls it anyway.
+- W8. A hub is trusted from its first push that was stored until it fails or its lease runs out. A feed whose hub is trusted is polled hourly, or by its own period if that is longer; a forced refresh polls it anyway.
 - W9. When a poll finds a new entry in a feed whose hub is trusted, the hub has let it slip: the subscription is marked as failing and the feed is polled by its own period again, until the next push.
 
 ## Invariants and compatibility
@@ -37,7 +37,7 @@ Out of scope: subscriptions of an imported FreshRSS (its `PubSubHubbub/` directo
 - **The topic of a feed is stored with the feed.** FreshRSS finds the feeds of a push by comparing the topic with their address, which loses every feed whose own address differs from the address it is subscribed by.
 - **A subscription belongs to one feed.** Its key and secret are that feed's alone, and a push for it is stored into that feed and no other. A hub of a topic that several feeds announce therefore gets a subscription request from each of them, with a different callback and secret; a compromised or malicious feed can no longer receive another feed's secret, nor push entries into its readers.
 - **A push never moves a feed to another address.** FreshRSS replaces the address of the feed by the pushed `rel="self"`.
-- **A push triggers no cleanup of old entries**; the daily poll does it. FreshRSS runs the cleanup after one push in thirty.
+- **A push triggers no cleanup of old entries**; the fallback poll does it. FreshRSS runs the cleanup after one push in thirty.
 - **A renewal is not repeated within an hour, and a failing hub is left alone for 23 hours even when the lease is running out.** FreshRSS asks on every refresh once less than 23 hours are left.
 - **A feed that names another topic or hub is subscribed to there** after the usual pause, with a new key and secret. FreshRSS refuses to subscribe while the stored hub differs.
 - **A push without a valid signature is answered with 403**, although the recommendation allows a 2xx: a hub that sees its pushes refused stops sooner.

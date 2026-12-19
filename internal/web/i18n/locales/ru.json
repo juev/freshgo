@@ -626,7 +626,7 @@
   "problems.hold.fresh": "сервер назвал свой последний ответ свежим до этого времени (Cache-Control или Expires)",
   "problems.hold.period": "так велит период обновления",
   "problems.hold.retry-after": "сервер попросил не обращаться к нему раньше (Retry-After)",
-  "problems.hold.websub": "новые статьи приносит хаб WebSub, поэтому фид опрашивается раз в сутки",
+  "problems.hold.websub": "новые статьи приносит хаб WebSub, поэтому фид опрашивается раз в час",
   "problems.idle": "Ничего нового за месяц",
   "problems.muted": "Заглушены",
   "problems.never": "Ни разу не обновлялся.",
