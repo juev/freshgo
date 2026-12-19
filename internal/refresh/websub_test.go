@@ -471,18 +471,18 @@ func TestWebSubHubChange(t *testing.T) {
 	})
 }
 
-// R14: a feed whose hub delivers is polled once a day; an entry found by
+// R14: a feed whose hub delivers is polled hourly; an entry found by
 // that poll means the hub let it slip, and the feed is polled as before.
 func TestWebSubPollsLessOften(t *testing.T) {
 	eachEngine(t, func(t *testing.T, w *world) {
 		h := newHubWorld(t, w)
 		u := w.user("alice", "")
-		f := w.feed(u, "/feed.xml", hourly)
+		f := w.feed(u, "/feed.xml", func(f *store.Feed) { f.TTL = 600 })
 		w.runOne()
 		h.confirm(f, 30*24*3600)
 
 		// Confirmed but silent: no trust yet, polled by its own period.
-		w.clock = w.clock.Add(2 * time.Hour)
+		w.clock = w.clock.Add(11 * time.Minute)
 		w.runOne()
 		if hits := w.hitCount("/feed.xml"); hits != 2 {
 			t.Fatalf("%d requests before the first push, want 2: an untried hub does not spare polls", hits)
@@ -491,15 +491,13 @@ func TestWebSubPollsLessOften(t *testing.T) {
 			t.Fatalf("push: status %d (%q)", status, body)
 		}
 		h.publish("a", "b", "c")
-		for range 5 {
-			w.clock = w.clock.Add(2 * time.Hour)
-			w.runOne()
-		}
+		w.clock = w.clock.Add(time.Hour - time.Second)
+		w.runOne()
 		if hits := w.hitCount("/feed.xml"); hits != 2 {
-			t.Errorf("%d requests in the ten hours after a push, want none: the hub delivers", hits-2)
+			t.Errorf("%d requests in the first hour after a push, want none: the hub delivers", hits-2)
 		}
-		if got := w.attempt(u, f); got.Hold != HoldWebSub || got.At != w.storedFeed(f).LastUpdate+pushedPeriod+1 {
-			t.Errorf("next attempt of a feed the hub delivers: %+v, want a day after the last poll", got)
+		if got := w.attempt(u, f); got.Hold != HoldWebSub || got.At != w.storedFeed(f).LastUpdate+3600 {
+			t.Errorf("next attempt of a feed the hub delivers: %+v, want an hour after the last poll", got)
 		}
 		// A forced run does not wait.
 		w.run(Options{Force: true})
@@ -507,18 +505,18 @@ func TestWebSubPollsLessOften(t *testing.T) {
 			t.Errorf("a forced run made %d requests, want one", hits-2)
 		}
 
-		// A day later the feed is polled, and holds an entry the hub never sent.
+		// An hour later the feed is polled, and holds an entry the hub never sent.
 		h.publish("a", "b", "c", "d")
-		w.clock = w.clock.Add(25 * time.Hour)
+		w.clock = w.clock.Add(time.Hour)
 		w.runOne()
 		if got := h.titles(f); len(got) != 4 {
-			t.Fatalf("entries after the daily poll = %v, want the missed one too", got)
+			t.Fatalf("entries after the hourly poll = %v, want the missed one too", got)
 		}
 		if !h.subscription(f).Error {
 			t.Error("the hub is still trusted after a poll found an entry it did not push")
 		}
 		before := w.hitCount("/feed.xml")
-		w.clock = w.clock.Add(2 * time.Hour)
+		w.clock = w.clock.Add(11 * time.Minute)
 		w.runOne()
 		if w.hitCount("/feed.xml") != before+1 {
 			t.Error("a feed whose hub let it down is not polled by its own period again")
@@ -606,7 +604,7 @@ func TestWebSubRenewsWithoutADocument(t *testing.T) {
 	eachEngine(t, func(t *testing.T, w *world) {
 		h := newHubWorld(t, w)
 		u := w.user("alice", "")
-		f := w.feed(u, "/feed.xml", nil)
+		f := w.feed(u, "/feed.xml", func(f *store.Feed) { f.TTL = 3 * 3600 })
 		w.runOne()
 		h.confirm(f, 2*24*3600)
 		if status, body := h.push(f, h.document(h.topic, "c"), h.subscription(f).Secret); status != http.StatusOK {
@@ -614,7 +612,7 @@ func TestWebSubRenewsWithoutADocument(t *testing.T) {
 		}
 		h.unchanged()
 
-		// The daily poll of a feed whose hub delivers.
+		// The fallback poll of a feed whose hub delivers.
 		w.clock = w.clock.Add(25 * time.Hour)
 		w.runOne()
 		polls := w.hitCount("/feed.xml")
