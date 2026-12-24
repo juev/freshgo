@@ -25,6 +25,14 @@ func oracleHTTPS(u string) string {
 
 // Where freshgo knowingly differs from FreshRSS, by the input of the case.
 var deviations = map[string]struct{ want, why string }{
+	`<img src="//cdn.example.com/a.png" alt="" width="10" height="20" loading="lazy" srcset="a 1x">`: {
+		`<img src="http://cdn.example.com/a.png" alt="" width="10" height="20" srcset="http://example.org/dir/a 1x">`,
+		"the oracle predates FreshRSS 1.31.1, which keeps responsive images (FreshRSS#8843)",
+	},
+	`<figure><img src="f.png"><figcaption>cap</figcaption></figure><picture><source srcset="a.webp" media="(min-width:1px)"><img src="p.png"></picture>`: {
+		`<figure><img src="http://example.org/dir/f.png"><figcaption>cap</figcaption></figure><picture><source srcset="http://example.org/dir/a.webp" media="(min-width:1px)"><img src="http://example.org/dir/p.png"></picture>`,
+		"the oracle predates FreshRSS 1.31.1, which keeps picture candidates (FreshRSS#8843)",
+	},
 	`<font color=red>Tom & Jerry &lt;b&gt; <b class="x" id=i onclick=a()>bold</b></font><!-- c --><script>alert(1)</script>`: {
 		`Tom &amp; Jerry &lt;b&gt; <b data-sanitized-id="i" data-sanitized-class="x">bold</b>`,
 		"FreshRSS encodes the text of a removed element twice",

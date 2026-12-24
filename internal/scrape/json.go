@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"regexp"
 	"strconv"
@@ -284,8 +285,15 @@ func scrapeJSON(body []byte, src Source, notation map[string]string) (*document,
 		it.title = get(entry, "itemTitle")
 		it.author = get(entry, "itemAuthor")
 		it.content = get(entry, "itemContent")
-		// A path to HTML content replaces the plain one even when it leads nowhere.
-		if _, ok := notation["itemContentHTML"]; ok {
+		var plainFallback string
+		if src.Kind == KindJSONFeed {
+			if _, ok := lookup(entry, notation["itemContentHTML"]); ok {
+				it.content = get(entry, "itemContentHTML")
+			} else {
+				plainFallback, it.content = it.content, ""
+			}
+		} else if _, ok := notation["itemContentHTML"]; ok {
+			// A configured HTML path replaces the plain one even when it is empty.
 			it.content = get(entry, "itemContentHTML")
 		}
 		it.timestamp = timestamp(get(entry, "itemTimestamp"), notation["itemTimeFormat"], src.Location)
@@ -321,6 +329,12 @@ func scrapeJSON(body []byte, src Source, notation map[string]string) (*document,
 			}
 		}
 		if it.finish() {
+			// Keep the generated GUID of text-only items from before they
+			// had a body, and render their line breaks in the HTML description.
+			if plainFallback != "" {
+				lines := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(plainFallback)
+				it.content = strings.ReplaceAll(html.EscapeString(lines), "\n", "<br>\n")
+			}
 			doc.items = append(doc.items, it)
 		}
 	}
