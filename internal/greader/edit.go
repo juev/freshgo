@@ -226,33 +226,67 @@ func (h *Handler) renameTag(ctx context.Context, q *request) error {
 	return nil
 }
 
-// disableTag deletes user/-/label/<name>: a category gives its feeds to the
-// default one, a label comes off its entries. Only the first "s" counts.
+// disableTag deletes every user/-/label/<name> in the request: a category
+// gives its feeds to the default one, a label comes off its entries.
 func (h *Handler) disableTag(ctx context.Context, q *request) error {
 	streams := q.posted("s")
 	if len(streams) == 0 {
 		return errBadRequest
 	}
-	name, ok := q.labelName(streams[0], false)
-	if !ok {
-		return errBadRequest
+	names := make([]string, len(streams))
+	for i, stream := range streams {
+		name, ok := q.labelName(stream, false)
+		if !ok {
+			return errBadRequest
+		}
+		names[i] = name
 	}
-	lib, err := h.library(ctx, q.user)
-	if err != nil {
-		return err
-	}
-	c, tag, err := h.categoryOrLabel(ctx, q.user.ID, lib, name)
-	switch {
-	case err != nil:
-		return err
-	case c != nil:
-		err = h.db.DeleteCategory(ctx, q.user.ID, c.ID)
-	case tag != nil:
-		err = h.db.DeleteTag(ctx, q.user.ID, tag.ID)
-	default:
-		return errBadRequest
-	}
-	if err != nil {
+	if err := h.db.InTx(ctx, func(tx *store.Store) error {
+		categories, err := tx.Categories(ctx, q.user.ID)
+		if err != nil {
+			return err
+		}
+		tags, err := tx.Tags(ctx, q.user.ID)
+		if err != nil {
+			return err
+		}
+		type target struct {
+			category bool
+			id       int64
+		}
+		targets := make([]target, 0, len(names))
+		seen := make(map[target]bool, len(names))
+		for _, name := range names {
+			category, tag := store.NamedCategoryOrTag(categories, tags, name)
+			switch {
+			case category != nil:
+				target := target{category: true, id: category.ID}
+				if !seen[target] {
+					targets = append(targets, target)
+					seen[target] = true
+				}
+			case tag != nil:
+				target := target{id: tag.ID}
+				if !seen[target] {
+					targets = append(targets, target)
+					seen[target] = true
+				}
+			default:
+				return errBadRequest
+			}
+		}
+		for _, target := range targets {
+			if target.category {
+				err = tx.DeleteCategory(ctx, q.user.ID, target.id)
+			} else {
+				err = tx.DeleteTag(ctx, q.user.ID, target.id)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	done(q.w)
