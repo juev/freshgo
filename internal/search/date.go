@@ -56,6 +56,8 @@ func (p *parser) interval(input string) span {
 			}
 		case d1 == "" || d1[0] != 'P':
 			high = p.time(ceilDate(d2))
+		case partialDate(d2):
+			high = p.time(floorDate(d2))
 		default:
 			high = p.time(d2)
 		}
@@ -78,6 +80,15 @@ func (p *parser) interval(input string) span {
 		s.max = high.unix
 	}
 	return s
+}
+
+// partialDate tells whether an interval end names a year or month, without a
+// day. Its end is the first moment of that date in the user's time zone.
+func partialDate(date string) bool {
+	if len(date) != 4 && len(date) != 6 {
+		return false
+	}
+	return digits(date)
 }
 
 // noDelimit removes the hyphens and colons of a date, keeping its zone.
