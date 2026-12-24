@@ -30,6 +30,7 @@ var internalRanges = prefixes(
 	"172.16.0.0/12",   // private
 	"192.0.0.0/24",    // IETF protocol assignments
 	"192.0.2.0/24",    // documentation
+	"192.88.99.0/24",  // deprecated 6to4 relay anycast
 	"192.168.0.0/16",  // private
 	"198.18.0.0/15",   // benchmarking
 	"198.51.100.0/24", // documentation
@@ -43,6 +44,7 @@ var internalRanges = prefixes(
 	"2001::/32",       // Teredo
 	"2001:2::/48",     // benchmarking
 	"2001:db8::/32",   // documentation
+	"100:0:0:1::/64",  // dummy IPv6 prefix
 	"3fff::/20",       // documentation
 	"5f00::/16",       // SRv6 SIDs
 	"fc00::/7",        // unique local

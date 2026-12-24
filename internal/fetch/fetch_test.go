@@ -1061,6 +1061,30 @@ func TestAllowed(t *testing.T) {
 	}
 }
 
+func TestInternalSpecialUseRanges(t *testing.T) {
+	for _, address := range []string{
+		"192.88.99.0",
+		"192.88.99.255",
+		"100:0:0:1::",
+		"100:0:0:1:ffff:ffff:ffff:ffff",
+	} {
+		ip := netip.MustParseAddr(address)
+		if !internal(ip) {
+			t.Errorf("internal(%s) = false, want true", address)
+		}
+	}
+	for _, address := range []string{
+		"192.88.98.255",
+		"192.88.100.0",
+		"100:0:0:2::",
+	} {
+		ip := netip.MustParseAddr(address)
+		if internal(ip) {
+			t.Errorf("internal(%s) = true, want false", address)
+		}
+	}
+}
+
 func TestSameSite(t *testing.T) {
 	for _, tc := range []struct {
 		request, site string
