@@ -36,7 +36,7 @@ var allowedElements = map[string]map[string]bool{
 	"i":      nil,
 	"iframe": set("src", "align", "frameborder", "longdesc", "marginheight", "marginwidth", "scrolling", "allowfullscreen"),
 	"image":  set("src", "alt", "width", "height", "align", "border", "hspace", "longdesc", "vspace"),
-	"img":    set("src", "alt", "width", "height", "align", "border", "hspace", "longdesc", "vspace"),
+	"img":    set("src", "srcset", "sizes", "alt", "width", "height", "align", "border", "hspace", "longdesc", "vspace"),
 	"ins":    set("cite", "datetime"), "kbd": nil, "label": nil, "legend": nil,
 	"li": set("value", "type"), "main": nil, "mark": nil,
 	"marquee": set("behavior", "direction", "height", "hspace", "loop", "scrollamount", "scrolldelay", "truespeed", "vspace", "width"),
@@ -47,7 +47,7 @@ var allowedElements = map[string]map[string]bool{
 	"progress": set("max", "value"), "q": set("cite"), "rb": nil, "rp": nil, "rt": nil,
 	"rtc": nil, "ruby": nil, "s": nil, "samp": nil, "search": nil, "section": nil,
 	"select": set("disabled", "multiple", "size"), "small": nil,
-	"source": set("type", "src", "media", "height", "width"), "span": nil, "strike": nil,
+	"source": set("type", "src", "srcset", "sizes", "media", "height", "width"), "span": nil, "strike": nil,
 	"strong": nil, "sub": nil, "summary": nil, "sup": nil,
 	"table":    set("align", "border", "cellpadding", "cellspacing", "rules", "summary", "width"),
 	"tbody":    set("align", "char", "charoff", "valign"),
@@ -299,6 +299,7 @@ func (s *sanitizer) element(parent, n *html.Node) *html.Node {
 		case a.Key == "class":
 			class = &a.Val
 		case strippedAttributes[a.Key]:
+		case tag == "source" && parent.Data != "picture" && (a.Key == "srcset" || a.Key == "sizes"):
 		case allowed[a.Key], globalAttributes[a.Key],
 			strings.HasPrefix(a.Key, "data-"), strings.HasPrefix(a.Key, "aria-"):
 			kept = append(kept, a)
@@ -315,11 +316,21 @@ func (s *sanitizer) element(parent, n *html.Node) *html.Node {
 	for _, added := range addedAttributes[tag] {
 		setAttribute(n, added.Key, added.Val)
 	}
+	replaceSource := tag == "img"
 	for _, name := range urlAttributes[tag] {
 		for i := range n.Attr {
 			if n.Attr[i].Key == name {
-				n.Attr[i].Val = s.url(tag, name, n.Attr[i].Val)
+				raw := n.Attr[i].Val
+				n.Attr[i].Val = s.url(tag, name, raw)
+				if tag == "img" && name == "src" {
+					replaceSource = strings.TrimSpace(raw) == "" || imagePlaceholder(n.Attr[i].Val)
+				}
 			}
+		}
+	}
+	if tag == "img" || tag == "source" && parent.Data == "picture" {
+		if fallback := s.cleanSrcset(n); fallback != "" && replaceSource {
+			setAttribute(n, "src", fallback)
 		}
 	}
 
@@ -353,8 +364,7 @@ func (s *sanitizer) url(tag, attribute, value string) string {
 	return absolute
 }
 
-// webScheme tells whether a URL is http, https or relative: what a frame
-// may show.
+// webScheme tells whether a URL uses http, https or a relative reference.
 func webScheme(u string) bool {
 	scheme, _, ok := strings.Cut(u, ":")
 	if !ok || strings.ContainsAny(scheme, "/?#") {

@@ -15,7 +15,8 @@ var untitled = map[string]bool{"html-basic/a3": true, "jsonfeed-edge/3": true, "
 
 // Content that knowingly differs from FreshRSS, by case and GUID.
 var contentDeviations = map[string]struct{ want, why string }{
-	"xml-ms/1": {"Body &lt;b&gt;escaped&lt;/b&gt; text", "FreshRSS encodes the text of a removed element twice"},
+	"xml-ms/1":        {"Body &lt;b&gt;escaped&lt;/b&gt; text", "FreshRSS encodes the text of a removed element twice"},
+	"jsonfeed-edge/2": {"text only", "FreshRSS #9874 uses content_text when content_html is absent"},
 }
 
 var attributeDeviations = map[string]struct{ want, why string }{

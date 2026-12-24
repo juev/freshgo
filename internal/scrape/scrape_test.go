@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/juev/freshgo/internal/feed"
 )
 
 // The expected values are what PHP DateTime::createFromFormat returns in
@@ -278,6 +280,81 @@ func TestJSONWithByteOrderMark(t *testing.T) {
 				t.Errorf("with the mark:\n%s\nwithout:\n%s", got, want)
 			}
 		})
+	}
+}
+
+func TestJSONFeedContentTextFallback(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		src  Source
+		want string
+	}{
+		{
+			name: "plain text is displayed literally",
+			body: `{"items":[{"id":"plain","url":"https://example.org/plain","content_text":"<b>literal & text</b>\nsecond line"}]}`,
+			src:  Source{Kind: KindJSONFeed},
+			want: "&lt;b&gt;literal &amp; text&lt;/b&gt;<br>\nsecond line",
+		},
+		{
+			name: "HTML has priority when supplied",
+			body: `{"items":[{"id":"html","url":"https://example.org/html","content_text":"plain fallback","content_html":"<strong>HTML body</strong>"}]}`,
+			src:  Source{Kind: KindJSONFeed},
+			want: `<strong>HTML body</strong>`,
+		},
+		{
+			name: "empty HTML remains authoritative when supplied",
+			body: `{"items":[{"id":"empty","url":"https://example.org/empty","content_text":"plain fallback","content_html":""}]}`,
+			src:  Source{Kind: KindJSONFeed},
+			want: "",
+		},
+		{
+			name: "dot notation keeps its configured HTML behavior",
+			body: `{"items":[{"id":"custom","url":"https://example.org/custom","text":"plain fallback","html":""}]}`,
+			src:  Source{Kind: KindJSONDotNotation, Attributes: []byte(`{"json_dotnotation":{"item":"items","itemUri":"url","itemContent":"text","itemContentHTML":"html"}}`)},
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.src.URL = "https://example.org/feed.json"
+			document, err := RSS([]byte(tt.body), tt.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := feed.Parse(document, feed.Options{URL: "https://example.org/feed.json"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := parsed.Items[0].Content; got != tt.want {
+				t.Errorf("content = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestJSONFeedTextFallbackKeepsGeneratedGUID(t *testing.T) {
+	const url = "https://example.org/plain"
+	src := Source{Kind: KindJSONFeed, URL: "https://example.org/feed.json"}
+	var previous string
+	for _, contents := range []string{`"content_html":""`, `"content_text":"now visible"`} {
+		document, err := RSS([]byte(`{"items":[{"url":"`+url+`","title":"Article",`+contents+`}]}`), src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := feed.Parse(document, feed.Options{URL: src.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed.AssignGUIDs("id", false)
+		guid := parsed.Items[0].GUID
+		if !strings.HasPrefix(guid, "urn:sha1:") {
+			t.Fatalf("expected a generated GUID, got %q", guid)
+		}
+		if previous != "" && guid != previous {
+			t.Fatalf("generated GUID changed from %q to %q", previous, guid)
+		}
+		previous = guid
 	}
 }
 

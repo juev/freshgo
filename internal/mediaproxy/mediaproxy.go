@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/juev/freshgo/internal/srcset"
 	"golang.org/x/net/html"
 )
 
@@ -139,7 +140,7 @@ func Rewrite(content, mode string, through func(target string) string) string {
 				case attr.Key == "src" && name == "img", attr.Key == "poster" && name == "video":
 					attr.Val = one(attr.Val)
 				case attr.Key == "srcset" && name != "video":
-					attr.Val = srcset(attr.Val, one)
+					attr.Val = rewriteSrcset(attr.Val, one)
 				}
 				tag.Attr = append(tag.Attr, attr)
 			}
@@ -193,11 +194,6 @@ func tagName(raw []byte) string {
 // document. It may say yes where the document then has nothing to replace,
 // never the reverse.
 func taken(content, mode string) bool {
-	found := false
-	one := func(address string) string {
-		found = found || remote(address, mode)
-		return address
-	}
 	for rest := content; ; {
 		at := strings.IndexByte(rest, '<')
 		if at < 0 || len(rest)-at < 4 {
@@ -218,44 +214,25 @@ func taken(content, mode string) bool {
 				key, value, more = z.TagAttr()
 				switch string(key) {
 				case "src", "poster":
-					one(string(value))
+					if remote(string(value), mode) {
+						return true
+					}
 				case "srcset":
-					srcset(string(value), one)
+					for address := range srcset.Candidates(string(value)) {
+						if remote(address, mode) {
+							return true
+						}
+					}
 				}
-			}
-			if found {
-				return true
 			}
 		}
 		rest = rest[1:]
 	}
 }
 
-// srcset rewrites the addresses of a list of image candidates. A candidate
-// is an address and, after white space, what says when to take it; a comma
-// ends it.
-func srcset(list string, one func(string) string) string {
-	const space = " \t\n\f\r"
+func rewriteSrcset(list string, one func(string) string) string {
 	var out []string
-	for rest := list; ; {
-		rest = strings.TrimLeft(rest, space+",")
-		if rest == "" {
-			break
-		}
-		end := strings.IndexAny(rest, space)
-		if end < 0 {
-			end = len(rest)
-		}
-		address, descriptor := rest[:end], ""
-		rest = rest[end:]
-		if trimmed := strings.TrimRight(address, ","); trimmed != address {
-			// The comma that ends the candidate came right after the address.
-			address = trimmed
-		} else if comma := strings.IndexByte(rest, ','); comma >= 0 {
-			descriptor, rest = strings.Trim(rest[:comma], space), rest[comma:]
-		} else {
-			descriptor, rest = strings.Trim(rest, space), ""
-		}
+	for address, descriptor := range srcset.Candidates(list) {
 		candidate := one(address)
 		if descriptor != "" {
 			candidate += " " + descriptor
