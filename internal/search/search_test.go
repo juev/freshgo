@@ -129,6 +129,8 @@ var (
 		// &amp; and a quotation mark &quot;; freshgo looks in the title.
 		"intitle:amp":        {},
 		`intitle:'"quoted"'`: {2},
+		// A duration ending at a month starts from that month's boundary.
+		"date:P1M/2014-04": {2, 6},
 	}
 )
 
