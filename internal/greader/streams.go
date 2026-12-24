@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -94,35 +95,37 @@ const (
 )
 
 // states turns the "it" (include) and "xt" (exclude) targets into
-// conditions on the read and starred state. The targets are combined as
-// FreshRSS combines them, bit by bit, and a combination that leaves no bit
-// set selects everything: "starred, but not read" lists read and unread,
-// starred or not.
+// independent conditions on read and starred state. Contradictory requests
+// for one state leave that state unconstrained, as FreshRSS does.
 func states(include, exclude string) (read, favorite *bool) {
-	state := bitAll
+	readState := bitAll
 	switch include {
 	case stateRead:
-		state = bitRead
+		readState = bitRead
 	case stateUnread:
-		state = bitNotRead
-	case stateStarred:
-		state = bitFavorite
+		readState = bitNotRead
 	}
 	switch exclude {
 	case stateRead:
-		state &= bitNotRead
+		readState &= bitNotRead
 	case stateUnread:
-		state &= bitRead
-	case stateStarred:
-		state &= bitNotFavorite
+		readState &= bitRead
 	}
-	switch state & bitAll {
+	switch readState {
 	case bitRead:
 		read = ptr(true)
 	case bitNotRead:
 		read = ptr(false)
 	}
-	switch state & (bitFavorite | bitNotFavorite) {
+
+	favoriteState := bitFavorite | bitNotFavorite
+	if include == stateStarred {
+		favoriteState = bitFavorite
+	}
+	if exclude == stateStarred {
+		favoriteState &= bitNotFavorite
+	}
+	switch favoriteState {
 	case bitFavorite:
 		favorite = ptr(true)
 	case bitNotFavorite:
@@ -134,10 +137,8 @@ func states(include, exclude string) (read, favorite *bool) {
 // page is the part of a stream a request asks for.
 type page struct {
 	query store.EntryQuery
-	// count is how many entries were asked for; continued says the request
-	// goes on from where another one stopped.
-	count     int
-	continued bool
+	count int
+	empty bool
 }
 
 // page reads the parameters all listings share: n, r, ot, nt, c, it, xt.
@@ -147,16 +148,27 @@ func (q *request) page(s stream, include string) page {
 	p.query.Read, p.query.Favorite = states(include, q.get("xt"))
 	p.query.Since, p.query.Until = q.number("ot", 0), q.number("nt", 0)
 	p.query.Ascending = q.get("r") == "o"
-	// The continuation is the last identifier of the page before: the next
-	// page starts with that entry once more, and drops it.
+	// Store queries include their lower or upper bound. Move the continuation
+	// by one identifier so each next page starts exclusively after it.
 	if c := strings.TrimSpace(q.get("c")); c != "" && strings.Trim(c, "0123456789") == "" {
-		p.query.From, _ = strconv.ParseInt(c, 10, 64)
+		if cursor, err := strconv.ParseInt(c, 10, 64); err == nil {
+			p.query.From = cursor
+		}
 	}
-	p.continued = p.query.From != 0
+	if p.query.From > 0 {
+		if p.query.Ascending {
+			if p.query.From == math.MaxInt64 {
+				p.empty = true
+			} else {
+				p.query.From++
+			}
+		} else if p.query.From == 1 {
+			p.empty = true
+		} else {
+			p.query.From--
+		}
+	}
 	p.query.Limit = p.count
-	if p.continued {
-		p.query.Limit++
-	}
 	return p
 }
 
@@ -256,12 +268,11 @@ func (h *Handler) streamContents(ctx context.Context, q *request, s stream) erro
 		list   *itemList
 		source *itemSource
 	)
-	if !s.empty {
+	if !s.empty && !p.empty {
 		var (
 			limited = p.query.Limit > 0
 			cursor  = p.query.From
 			left    = p.query.Limit // zero or less: as many as there are
-			drop    = p.continued
 		)
 		for {
 			query := p.query
@@ -294,16 +305,15 @@ func (h *Handler) streamContents(ctx context.Context, q *request, s stream) erro
 				}
 			}
 			for _, it := range items {
-				if drop {
-					drop = false
-					continue
-				}
 				if err := list.add(it); err != nil {
 					return err
 				}
 			}
 			last := entries[len(entries)-1].ID
 			if p.query.Ascending {
+				if last == math.MaxInt64 {
+					break
+				}
 				cursor = last + 1
 			} else {
 				if last <= 1 {
@@ -536,13 +546,10 @@ func (h *Handler) streamItemIDs(ctx context.Context, q *request) error {
 	}
 	p := q.page(s, include)
 	var ids []int64
-	if !s.empty {
+	if !s.empty && !p.empty {
 		if ids, err = h.db.ListEntryIDs(ctx, q.user.ID, p.query); err != nil {
 			return err
 		}
-	}
-	if p.continued && len(ids) > 0 {
-		ids = ids[1:]
 	}
 	// News+ takes an empty list for a failure.
 	if len(ids) == 0 && q.get("client") == "newsplus" {
