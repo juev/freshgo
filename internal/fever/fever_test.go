@@ -519,6 +519,36 @@ func TestItemPaging(t *testing.T) {
 	})
 }
 
+func TestWithIDsLeavesOutHiddenFeeds(t *testing.T) {
+	eachEngine(t, func(t *testing.T, w *world) {
+		visible := w.feed(w.alice, &store.Feed{Name: "Visible"})
+		quiet := w.feed(w.alice, &store.Feed{Name: "Quiet", Priority: -5})
+		hidden := w.feed(w.alice, &store.Feed{Name: "Hidden", Priority: hiddenPriority})
+		w.entries(w.alice,
+			&store.Entry{ID: second, FeedID: visible.ID, Title: "visible"},
+			&store.Entry{ID: 2 * second, FeedID: hidden.ID, Title: "hidden"},
+			&store.Entry{ID: 3 * second, FeedID: quiet.ID, Title: "quiet"})
+		var displayed []int64
+		w.registry.EntryBeforeDisplay.Add(0, func(_ context.Context, e *store.Entry) (*store.Entry, bool) {
+			displayed = append(displayed, e.ID)
+			return e, true
+		})
+
+		doc := w.ask("api&items", url.Values{"with_ids": {"2000000,3000000,1000000"}})
+		items := field[[]item](t, doc, "items")
+		wantIDs := []int64{second, 3 * second}
+		if got := ids(items); !reflect.DeepEqual(got, wantIDs) {
+			t.Errorf("with_ids returned %v, want visible items %v", got, wantIDs)
+		}
+		if total := field[int](t, doc, "total_items"); total != 1 {
+			t.Errorf("total_items = %d, want 1", total)
+		}
+		if !reflect.DeepEqual(displayed, wantIDs) {
+			t.Errorf("EntryBeforeDisplay saw %v, want visible items %v", displayed, wantIDs)
+		}
+	})
+}
+
 // The identifiers of unread and of saved items follow the reading list:
 // nothing of a hidden feed, and saved ones of any feed that is shown.
 func TestUnreadAndSavedIDs(t *testing.T) {

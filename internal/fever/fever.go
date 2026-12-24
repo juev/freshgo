@@ -226,7 +226,7 @@ func (h *Handler) answer(ctx context.Context, u *store.User, r *http.Request) (m
 		answer["links"] = []any{}
 	}
 	if form.Has("items") {
-		total, items, err := h.items(ctx, u, form)
+		total, items, err := h.items(ctx, u, form, feeds)
 		if err != nil {
 			return nil, err
 		}
@@ -289,7 +289,7 @@ func joinIDs(ids []int64) string {
 // items answers the request for items, with the number of all items there
 // are. The page is chosen by with_ids, else since_id (the oldest after it),
 // else max_id (the newest before it); without any of them the oldest.
-func (h *Handler) items(ctx context.Context, u *store.User, form map[string][]string) (int, []map[string]any, error) {
+func (h *Handler) items(ctx context.Context, u *store.User, form map[string][]string, visibleFeeds []*store.Feed) (int, []map[string]any, error) {
 	total, err := h.db.CountSet(ctx, u.ID, readingList())
 	if err != nil {
 		return 0, nil, err
@@ -315,6 +315,11 @@ func (h *Handler) items(ctx context.Context, u *store.User, form map[string][]st
 			ids = ids[:pageSize]
 		}
 		entries, err = h.db.EntriesByIDs(ctx, u.ID, ids, true)
+		visible := make(map[int64]bool, len(visibleFeeds))
+		for _, f := range visibleFeeds {
+			visible[f.ID] = true
+		}
+		entries = slices.DeleteFunc(entries, func(e *store.Entry) bool { return !visible[e.FeedID] })
 	default:
 		query := store.EntryQuery{Set: readingList(), Ascending: true, Limit: pageSize}
 		if since, ok := param("since_id"); ok {
