@@ -79,7 +79,7 @@ func (h *Handler) editTag(ctx context.Context, q *request) error {
 		case stateStarred:
 			err = setFavorite(false)
 		default:
-			if name, ok := q.labelName(remove, false); ok {
+			if name, ok := q.labelName(remove, true); ok {
 				err = h.removeLabel(ctx, q.user.ID, name, ids)
 			}
 		}
