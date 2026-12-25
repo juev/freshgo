@@ -131,6 +131,8 @@ var (
 		`intitle:'"quoted"'`: {2},
 		// A duration ending at a month starts from that month's boundary.
 		"date:P1M/2014-04": {2, 6},
+		// FreshRSS 1.31.1 keeps a trailing or repeated plus in a bare tag.
+		"#C++": {2},
 	}
 )
 
@@ -215,9 +217,13 @@ func TestAgainstFreshRSS(t *testing.T) {
 			}
 			continue
 		}
-		if got := plain(t, q.tree(c.Volatile)); !reflect.DeepEqual(got, want[i].Tree) {
+		wantTree := want[i].Tree
+		if c.Q == "#C++" {
+			wantTree = plain(t, map[string]any{"op": "AND", "searches": []any{map[string]any{"tags": []string{"C++"}}}})
+		}
+		if got := plain(t, q.tree(c.Volatile)); !reflect.DeepEqual(got, wantTree) {
 			gotJSON, _ := json.Marshal(got)
-			wantJSON, _ := json.Marshal(want[i].Tree)
+			wantJSON, _ := json.Marshal(wantTree)
 			t.Errorf("%q is read as\n     %s\nwant %s", c.Q, gotJSON, wantJSON)
 			continue
 		}
@@ -310,5 +316,37 @@ func TestLimits(t *testing.T) {
 	}
 	if _, err := Parse(strings.Repeat("(", maxDepth)+"a"+strings.Repeat(")", maxDepth), Options{}); err != nil {
 		t.Errorf("parentheses at the depth limit: %v", err)
+	}
+}
+
+func TestTagSearchPreservesLiteralPlus(t *testing.T) {
+	tags := []string{"A+B", "A B", "C++", "C", "Disney+", "Disney", "A++B", "A  B"}
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{`#"A+B"`, []string{"A+B"}},
+		{`#'A+B'`, []string{"A+B"}},
+		{`#A+B`, []string{"A B"}},
+		{`#C++`, []string{"C++"}},
+		{`#Disney+`, []string{"Disney+"}},
+		{`#A++B`, []string{"A++B"}},
+		{`-#C++`, []string{"A+B", "A B", "C", "Disney+", "Disney", "A++B", "A  B"}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			q, err := Parse(tc.query, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, tag := range tags {
+				if q.Match(&Entry{Tags: []string{tag}}) {
+					got = append(got, tag)
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("matched %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
