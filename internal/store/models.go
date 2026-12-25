@@ -121,7 +121,8 @@ type Entry struct {
 // EntryState is what a refresh needs to know about a stored entry to decide
 // whether the feed has changed it.
 type EntryState struct {
-	ID int64
+	ID        int64
+	Published int64
 	// Hash is nil while it has not been computed, see Entry.Hash.
 	Hash             []byte
 	IsRead           bool

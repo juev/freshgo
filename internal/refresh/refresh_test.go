@@ -434,6 +434,64 @@ func TestChangedEntryBecomesUnreadWhenAsked(t *testing.T) {
 	}
 }
 
+func TestRefreshAppliesPublicationDateCorrection(t *testing.T) {
+	for _, markUnread := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mark updated unread=%t", markUnread), func(t *testing.T) {
+			eachEngine(t, func(t *testing.T, w *world) {
+				ctx := context.Background()
+				u := w.user("alice", fmt.Sprintf(`{"mark_updated_article_unread":%t}`, markUnread))
+				a := item{guid: "a", title: "First", link: "https://example.org/a", date: "Thu, 01 Feb 2024 12:30:00 GMT", body: "one"}
+				w.serveBody("/feed", rssType, rss("Blog", a))
+				f := w.feed(u, "/feed", nil)
+				if st := w.runOne(); st.NewEntries != 1 {
+					t.Fatalf("initial refresh: %+v", st)
+				}
+				first := w.entry(f, "a")
+				first.IsRead, first.IsFavorite = true, true
+				if err := w.db.UpdateEntry(ctx, first); err != nil {
+					t.Fatal(err)
+				}
+
+				a.date = "Thu, 01 Feb 2024 12:45:00 GMT"
+				w.serveBody("/feed", rssType, rss("Blog", a))
+				w.later()
+				if st := w.runOne(); st.UpdatedEntries != 1 || st.NewEntries != 0 {
+					t.Errorf("date correction: %+v, want one update", st)
+				}
+				got := w.entry(f, "a")
+				if got.ID != first.ID || got.Published != 1706791500 || got.LastModified != w.clock.Unix() || got.IsRead == markUnread || !got.IsFavorite {
+					t.Errorf("corrected entry: %+v, want same ID and star, new date and modification time, read=%t", got, !markUnread)
+				}
+
+				// Neither repeating the explicit date nor omitting it is an update.
+				for _, date := range []string{a.date, ""} {
+					a.date = date
+					w.serveBody("/feed", rssType, rss("Blog", a))
+					w.later()
+					if st := w.runOne(); st.UpdatedEntries != 0 || st.NewEntries != 0 || st.Failed != 0 {
+						t.Errorf("refresh with date %q: %+v, want no changes", date, st)
+					}
+					after := w.entry(f, "a")
+					after.LastSeen = got.LastSeen
+					if !reflect.DeepEqual(after, got) {
+						t.Errorf("refresh with date %q changed entry: %+v, want %+v", date, after, got)
+					}
+				}
+
+				a.title = "First, corrected"
+				w.serveBody("/feed", rssType, rss("Blog", a))
+				w.later()
+				if st := w.runOne(); st.UpdatedEntries != 1 {
+					t.Errorf("content correction with no date: %+v, want one update", st)
+				}
+				if after := w.entry(f, "a"); after.Published != 1706791500 || after.Title != a.title {
+					t.Errorf("content correction with no date changed the publication date: %+v", after)
+				}
+			})
+		})
+	}
+}
+
 // R4: an imported entry has no hash to compare with. The first refresh takes
 // it as it is; from then on changes are noticed.
 func TestImportedEntryIsNotTakenAsChanged(t *testing.T) {
