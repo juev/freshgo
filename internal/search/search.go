@@ -172,18 +172,15 @@ func (p *parser) boolean(input string, level int, op string) (*Query, error) {
 func escapeLiterals(input string) string {
 	var b strings.Builder
 	for i := 0; i < len(input); {
-		c := input[i]
-		if (c == '\'' || c == '"' || c == '/') && (i == 0 || strings.IndexByte(" \t\n\v\f\r(:#!-", input[i-1]) >= 0) {
-			if end := literalEnd(input, i); end > 0 {
-				lit := strings.NewReplacer("(", `\u0028`, ")", `\u0029`).Replace(input[i:end])
-				b.WriteString(orWord.ReplaceAllStringFunc(lit, func(or string) string {
-					return strings.NewReplacer("O", `\u004f`, "o", `\u006f`, "R", `\u0052`, "r", `\u0072`).Replace(or)
-				}))
-				i = end
-				continue
-			}
+		if end := literalEnd(input, i); end > 0 {
+			lit := strings.NewReplacer("(", `\u0028`, ")", `\u0029`).Replace(input[i:end])
+			b.WriteString(orWord.ReplaceAllStringFunc(lit, func(or string) string {
+				return strings.NewReplacer("O", `\u004f`, "o", `\u006f`, "R", `\u0052`, "r", `\u0072`).Replace(or)
+			}))
+			i = end
+			continue
 		}
-		b.WriteByte(c)
+		b.WriteByte(input[i])
 		i++
 	}
 	return b.String()
@@ -194,10 +191,15 @@ func escapeLiterals(input string) string {
 // no backslash, and past the flags i and m after it. Zero means there is none
 // on the line.
 func literalEnd(input string, start int) int {
+	delimiter := input[start]
+	if delimiter != '\'' && delimiter != '"' && delimiter != '/' ||
+		start != 0 && strings.IndexByte(" \t\n\v\f\r(:#!-", input[start-1]) < 0 {
+		return 0
+	}
 	for k := start + 1; k < len(input); k++ {
-		if k >= start+2 && input[k] == input[start] && input[k-1] != '\\' {
+		if k >= start+2 && input[k] == delimiter && input[k-1] != '\\' {
 			end := k + 1
-			for end < len(input) && (input[end] == 'i' || input[end] == 'm') {
+			for delimiter == '/' && end < len(input) && (input[end] == 'i' || input[end] == 'm') {
 				end++
 			}
 			return end
@@ -207,6 +209,50 @@ func literalEnd(input string, start int) int {
 		}
 	}
 	return 0
+}
+
+// hideQuotedText leaves the delimiters visible and keeps the original byte
+// offsets so the parser can capture the literal from the unmasked input.
+func hideQuotedText(input string) string {
+	if !strings.ContainsAny(input, `"'`) {
+		return input
+	}
+	var masked []byte
+	for i := 0; i < len(input); {
+		end := literalEnd(input, i)
+		if end == 0 {
+			i++
+			continue
+		}
+		if input[i] != '/' {
+			if masked == nil {
+				masked = []byte(input)
+			}
+			for j := i + 1; j < end-1; j++ {
+				masked[j] = '_'
+			}
+		}
+		i = end
+	}
+	if masked == nil {
+		return input
+	}
+	return string(masked)
+}
+
+func replaceReferences(input string, re *regexp.Regexp, expand func(string) string) string {
+	var out strings.Builder
+	last := 0
+	for _, m := range re.FindAllStringIndex(hideQuotedText(input), -1) {
+		out.WriteString(input[last:m[0]])
+		out.WriteString(expand(input[m[0]:m[1]]))
+		last = m[1]
+	}
+	if last == 0 {
+		return input
+	}
+	out.WriteString(input[last:])
+	return out.String()
 }
 
 func unescapeLiterals(input string) string {
@@ -231,7 +277,7 @@ func (p *parser) expandNamedQueries(input string) string {
 	}
 	// Replace only the original matches, not prefixes inside other tokens
 	// or text inserted by an earlier replacement.
-	return namedQuery.ReplaceAllStringFunc(input, func(reference string) string {
+	return replaceReferences(input, namedQuery, func(reference string) string {
 		name := reference[len("search:"):]
 		if len(name) >= 2 && (name[0] == '"' || name[0] == '\'') {
 			name = name[1 : len(name)-1]
@@ -245,7 +291,7 @@ func (p *parser) expandNamedQueries(input string) string {
 
 // expandNumberedQueries puts saved searches in place of S:1,2.
 func (p *parser) expandNumberedQueries(input string) string {
-	return numberedQuery.ReplaceAllStringFunc(input, func(reference string) string {
+	return replaceReferences(input, numberedQuery, func(reference string) string {
 		var found []string
 		for _, id := range strings.Split(reference[len("S:"):], ",") {
 			// An empty number counts as zero, as intval makes it.

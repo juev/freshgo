@@ -13,6 +13,50 @@ import (
 
 const oracleDir = "../../testdata/reference/oracle"
 
+func TestQuotedOperatorsAreLiteral(t *testing.T) {
+	entries := []*Entry{
+		{FeedID: 1, Title: "a #foo"},
+		{FeedID: 2, Title: "a", Tags: []string{"foo"}},
+		{FeedID: 1, Title: "photo f:2.8"},
+		{FeedID: 2, Title: "photo 2.8"},
+		{FeedID: 1, Title: "release date:2024", Content: "photo f:2.8"},
+		{FeedID: 2, Title: "look up S:0 and search:other"},
+		{FeedID: 1, Title: "prefix intitle: target"},
+	}
+	opts := Options{Queries: []SavedQuery{{Name: "other", Search: "f:1"}}}
+	for _, tc := range []struct {
+		query string
+		want  []int
+	}{
+		{`"a #foo"`, []int{0}},
+		{`"photo f:2.8"`, []int{2, 4}},
+		{`intitle:"photo f:2.8"`, []int{2}},
+		{`intitle:'release date:2024'`, []int{4}},
+		{`-"a #foo"`, []int{1, 2, 3, 4, 5, 6}},
+		{`"look up S:0 and search:other"`, []int{5}},
+		{`f:2 #foo`, []int{1}},
+		{`f:1 "a #foo" -#foo`, []int{0}},
+		{`f:1 "photo f:2.8" -f:2`, []int{2, 4}},
+		{`"prefix intitle:" intitle:"target"`, []int{6}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			q, err := Parse(tc.query, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []int
+			for i, entry := range entries {
+				if q.Match(entry) {
+					got = append(got, i)
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("matched %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // tree is the query in the form testdata/reference/oracle/search.php prints
 // what FreshRSS parsed. Date bounds are left out of a volatile query: they
 // depend on the current time.
