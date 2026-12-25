@@ -26,10 +26,6 @@ const curlProxy = "10004"
 // server is set as the proxy of every feed and answers with the corpus file
 // of the same name, taken from the returned directory. Addresses, and with
 // them resolved links and identifiers, stay what FreshRSS saw.
-//
-// The reference ran on a server in UTC, and the users leave the time zone to
-// the server; it is set to UTC here so that the result does not depend on
-// the machine the test runs on.
 func importReference(t *testing.T, w *world) (corpus string) {
 	t.Helper()
 	ctx := context.Background()
@@ -130,6 +126,13 @@ func TestRefreshOfImportedInstallation(t *testing.T) {
 		}
 		feedCount := map[string]int{}
 		for _, u := range users {
+			// The source server interpreted the corpus's zone-less dates in UTC.
+			if err := w.db.UpdateUserSettings(ctx, u.ID, func(settings map[string]json.RawMessage) error {
+				settings["timezone"] = json.RawMessage(`"UTC"`)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
 			feeds, err := w.db.Feeds(ctx, u.ID)
 			if err != nil {
 				t.Fatal(err)

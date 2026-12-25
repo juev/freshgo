@@ -135,7 +135,7 @@ func (s *Store) EntryStates(ctx context.Context, userID, feedID int64, guids []s
 	states := make(map[string]EntryState, len(guids))
 	for chunk := range slices.Chunk(guids, guidChunk) {
 		rows, err := s.query(ctx, `
-			SELECT guid, id, hash, is_read, is_favorite, last_user_modified FROM entries
+			SELECT guid, id, published, hash, is_read, is_favorite, last_user_modified FROM entries
 			WHERE user_id = ? AND feed_id = ? AND guid IN (`+placeholders(len(chunk))+`)`,
 			guidArgs(chunk, userID, feedID)...)
 		if err != nil {
@@ -146,7 +146,7 @@ func (s *Store) EntryStates(ctx context.Context, userID, feedID int64, guids []s
 				guid string
 				st   EntryState
 			)
-			if err := rows.Scan(&guid, &st.ID, &st.Hash, &st.IsRead, &st.IsFavorite, &st.LastUserModified); err != nil {
+			if err := rows.Scan(&guid, &st.ID, &st.Published, &st.Hash, &st.IsRead, &st.IsFavorite, &st.LastUserModified); err != nil {
 				_ = rows.Close()
 				return nil, fmt.Errorf("store: entry states of feed %d: %w", feedID, err)
 			}

@@ -1049,6 +1049,7 @@ func TestEntryStatesAndLastSeen(t *testing.T) {
 			entries = append(entries, &Entry{FeedID: feed.ID, GUID: guid, LastSeen: 100})
 		}
 		entries[0].Hash, entries[0].IsRead, entries[0].LastUserModified = []byte{7}, true, 50
+		entries[0].Published = 200
 		entries[1].IsFavorite = true
 		foreign := &Entry{FeedID: other.ID, GUID: "guid-0", LastSeen: 100}
 		if err := s.InsertEntries(ctx, u.ID, append(entries, foreign)); err != nil {
@@ -1062,7 +1063,7 @@ func TestEntryStatesAndLastSeen(t *testing.T) {
 		if len(states) != len(guids) {
 			t.Fatalf("EntryStates returned %d entries, want %d", len(states), len(guids))
 		}
-		if want := (EntryState{ID: entries[0].ID, Hash: []byte{7}, IsRead: true, LastUserModified: 50}); !reflect.DeepEqual(states["guid-0"], want) {
+		if want := (EntryState{ID: entries[0].ID, Published: 200, Hash: []byte{7}, IsRead: true, LastUserModified: 50}); !reflect.DeepEqual(states["guid-0"], want) {
 			t.Errorf("state of guid-0 = %+v, want %+v", states["guid-0"], want)
 		}
 		if st := states["guid-1"]; st.ID != entries[1].ID || st.Hash != nil || !st.IsFavorite || st.IsRead {

@@ -176,6 +176,16 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 			e.GUID, guids[i] = previous, previous
 		}
 	}
+	for _, e := range entries {
+		if e.Published <= 1 {
+			// Only new entries without a date use the time of the refresh.
+			if st, exists := states[e.GUID]; exists {
+				e.Published = st.Published
+			} else {
+				e.Published = now
+			}
+		}
+	}
 	markUnread, ok := get[bool](attrs, "mark_updated_article_unread")
 	if !ok {
 		markUnread = j.conf.markUpdatedUnread
@@ -184,7 +194,7 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 	// request per entry, and what follows looks at the completed text.
 	if completion := r.completion(j, f, attrs, params); !completion.off() {
 		for _, e := range entries {
-			if st, exists := states[e.GUID]; !exists || (st.Hash != nil && !bytes.Equal(st.Hash, e.Hash)) {
+			if st, exists := states[e.GUID]; !exists || entryChanged(e, st) {
 				r.complete(ctx, j, f, completion, e, now)
 			}
 		}
@@ -250,7 +260,7 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 			// Imported: there is nothing to compare with, so the entry is
 			// taken as unchanged and gets its hash.
 			hashes[st.ID] = e.Hash
-		case !bytes.Equal(st.Hash, e.Hash):
+		case entryChanged(e, st):
 			e.ID, e.IsRead, e.IsFavorite, e.LastUserModified = st.ID, st.IsRead, st.IsFavorite, st.LastUserModified
 			e.LastModified = now
 			if markUnread && !filterActions(j, f, e).read {
@@ -325,6 +335,9 @@ func (r *Refresher) storeFetched(ctx context.Context, j *job, f *store.Feed, par
 			}
 			if e.LastUserModified == u.before.LastUserModified {
 				e.LastUserModified = st.LastUserModified
+			}
+			if e.Published == u.before.Published {
+				e.Published = st.Published
 			}
 			if err := tx.UpdateEntry(ctx, &e); err != nil {
 				return err
@@ -622,15 +635,15 @@ func entryFromItem(it *feed.Item, f *store.Feed, now int64) *store.Entry {
 		Link: it.Link, Published: it.Published, LastSeen: now, Tags: it.Tags, Attributes: it.Attributes(),
 	}
 	e.Hash = entryHash(e)
-	// An item without a date is dated by the refresh that found it.
-	if e.Published <= 1 {
-		e.Published = now
-	}
 	return e
 }
 
-// entryHash covers what a feed can change in an entry. The date stays out:
-// for an item without one it is the time of the refresh.
+// The date is compared separately so an absent date can keep its stored value.
+func entryChanged(e *store.Entry, st store.EntryState) bool {
+	return st.Hash != nil && (e.Published != st.Published || !bytes.Equal(st.Hash, e.Hash))
+}
+
+// entryHash covers an entry's content, independently of its publication date.
 func entryHash(e *store.Entry) []byte {
 	data, err := json.Marshal(struct {
 		Link, Title string
