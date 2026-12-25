@@ -121,7 +121,7 @@ func (w *world) library(u *store.User) (blog, news *store.Feed) {
 	entries := []*store.Entry{
 		{FeedID: blog.ID, GUID: "a", Title: `Q&A: "1 < 2"`, Authors: []string{"Ann", "Bob & Co"}, Content: `<p>Text &amp; <b>more</b></p>`,
 			Link: "https://blog.example/a?x=1&y=2", Published: 1791000000, IsFavorite: true, Tags: []string{"go", "c & d"},
-			Attributes: json.RawMessage(`{"enclosures":[{"url":"https://blog.example/a.mp3","type":"audio/mpeg","length":"123"},{"url":"https://blog.example/a.png","medium":"image"}]}`)},
+			Attributes: json.RawMessage(`{"enclosures":[{"url":"https://blog.example/a.mp3?x=1&amp;y=2","type":"audio/mpeg","length":"123"},{"url":"https://blog.example/a.png","medium":"image"}]}`)},
 		{FeedID: blog.ID, GUID: "b", Title: "", Content: "<p>Untitled</p>", Link: "https://blog.example/b", Published: 1791000100, IsRead: true},
 		{FeedID: news.ID, GUID: "n1", Title: "Plain", Content: "<p>News</p>", Link: "https://news.example/1", Published: 1791000200},
 		{FeedID: news.ID, GUID: "n2", Title: "Labelled", Content: "<p>News 2</p>", Link: "https://news.example/2", Published: 1791000300, IsRead: true},
@@ -182,6 +182,20 @@ func TestRoundTrip(t *testing.T) {
 		entries, _, err := w.db.ListPage(ctx, bob.ID, store.Listing{})
 		w.must(err)
 		for _, e := range entries {
+			if e.GUID == "a" {
+				var attrs struct {
+					Enclosures []struct {
+						URL, Type string
+						Length    int64
+					}
+				}
+				w.must(json.Unmarshal(e.Attributes, &attrs))
+				if len(attrs.Enclosures) != 2 || attrs.Enclosures[0].URL != "https://blog.example/a.mp3?x=1&amp;y=2" ||
+					attrs.Enclosures[0].Type != "audio/mpeg" || attrs.Enclosures[0].Length != 123 ||
+					attrs.Enclosures[1].URL != "https://blog.example/a.png" || attrs.Enclosures[1].Type != "image" {
+					t.Errorf("stored enclosures = %s", e.Attributes)
+				}
+			}
 			if e.GUID == "n1" {
 				_, err := w.db.SetEntriesRead(ctx, bob.ID, []int64{e.ID}, true, now.Unix())
 				w.must(err)
@@ -201,6 +215,61 @@ func TestRoundTrip(t *testing.T) {
 			if e.GUID == "n1" && (e.Read || !e.Starred) {
 				t.Errorf("entry after the document of its feed came again: %+v", e)
 			}
+		}
+
+		// An older copy of the same item does not mention its attachments.
+		const old = `[{"guid":"a","origin":{"feedUrl":"https://blog.example/feed.xml"}}]`
+		report, err = Import(ctx, w.db, &hooks.Registry{}, bob, "feed.json", []byte(old), options)
+		if err != nil || report.Updated != 1 {
+			t.Fatalf("older import = %+v, %v; want one entry rewritten", report, err)
+		}
+		var again struct{ Items []item }
+		target := feeds["https://reader:secret@blog.example/feed.xml"]
+		w.must(json.Unmarshal(w.write(bob, Document{Kind: "feed/1", Set: store.EntrySet{FeedID: target.ID}}), &again))
+		wantMedia := []media{
+			{Href: "https://blog.example/a.mp3?x=1&amp;y=2", Type: "audio/mpeg", Length: 123},
+			{Href: "https://blog.example/a.png", Type: "image"},
+		}
+		for _, it := range again.Items {
+			if it.GUID != "a" {
+				continue
+			}
+			if !reflect.DeepEqual(it.Enclosure, wantMedia) {
+				t.Errorf("re-exported enclosures = %+v, want %+v", it.Enclosure, wantMedia)
+			}
+			return
+		}
+		t.Fatal("re-export is missing the article with enclosures")
+	})
+}
+
+func TestImportEnclosuresIgnoresMalformedRows(t *testing.T) {
+	eachEngine(t, func(t *testing.T, w *world) {
+		const input = `[{"guid":"a","enclosure":[
+			{"href":"javascript:void(0)"},
+			{"href":"https:///no-host"},
+			{"href":42},
+			false,
+			{"href":"https://example.org/a.mp3?x=1&y=2","type":"audio/mpeg","length":"9007199254740993"},
+			{"href":"https://example.org/b.mp3","length":1.5},
+			{"href":"https://example.org/c.mp3","length":-2}
+		]}]`
+		ctx := context.Background()
+		u := w.user("alice", "")
+		report, err := Import(ctx, w.db, &hooks.Registry{}, u, "feed.json", []byte(input), options)
+		if err != nil || report.Entries != 1 {
+			t.Fatalf("Import = %+v, %v; want one entry", report, err)
+		}
+		f := w.feeds(u)[placeholderFeed]
+		var document struct{ Items []item }
+		w.must(json.Unmarshal(w.write(u, Document{Kind: "feed/1", Set: store.EntrySet{FeedID: f.ID}}), &document))
+		want := []media{
+			{Href: "https://example.org/a.mp3?x=1&amp;y=2", Type: "audio/mpeg", Length: 9007199254740993},
+			{Href: "https://example.org/b.mp3"},
+			{Href: "https://example.org/c.mp3"},
+		}
+		if len(document.Items) != 1 || !reflect.DeepEqual(document.Items[0].Enclosure, want) {
+			t.Fatalf("export after import = %+v, want enclosures %+v", document.Items, want)
 		}
 	})
 }
@@ -238,7 +307,7 @@ func TestDocumentFormat(t *testing.T) {
 			},
 			"content": map[string]any{"content": `<p>Text &amp; <b>more</b></p>`}, "guid": "a", "author": "Ann; Bob &amp; Co",
 			"enclosure": []any{
-				map[string]any{"href": "https://blog.example/a.mp3", "type": "audio/mpeg", "length": 123.0},
+				map[string]any{"href": "https://blog.example/a.mp3?x=1&amp;y=2", "type": "audio/mpeg", "length": 123.0},
 				map[string]any{"href": "https://blog.example/a.png", "type": "image"},
 			},
 		}

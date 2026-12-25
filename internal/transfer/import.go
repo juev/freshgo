@@ -290,6 +290,7 @@ type incoming struct {
 	Content    json.RawMessage `json:"content"`
 	Summary    json.RawMessage `json:"summary"`
 	Alternate  json.RawMessage `json:"alternate"`
+	Enclosure  json.RawMessage `json:"enclosure"`
 	Origin     json.RawMessage `json:"origin"`
 }
 
@@ -373,6 +374,51 @@ func webAddress(raw string) string {
 		return ""
 	}
 	return raw
+}
+
+func enclosureAttributes(raw json.RawMessage) json.RawMessage {
+	var rows []json.RawMessage
+	_ = json.Unmarshal(raw, &rows)
+	var enclosures []feed.Enclosure
+	for _, row := range rows {
+		var m struct {
+			Href   string
+			Type   string
+			Length json.RawMessage
+		}
+		if json.Unmarshal(row, &m) != nil {
+			continue
+		}
+		href := webAddress(decodeChars.Replace(m.Href))
+		if href == "" {
+			continue
+		}
+		enc := feed.Enclosure{URL: specialChars.Replace(href), Type: m.Type}
+		if length := mediaLength(m.Length); length > 0 && int64(int(length)) == length {
+			n := int(length)
+			enc.Length = &n
+		}
+		enclosures = append(enclosures, enc)
+	}
+	if len(enclosures) == 0 {
+		return nil
+	}
+	return (&feed.Item{Enclosures: enclosures}).Attributes()
+}
+
+func mergeEnclosures(stored, incoming json.RawMessage) json.RawMessage {
+	var item struct{ Enclosures json.RawMessage }
+	_ = json.Unmarshal(incoming, &item)
+	if len(item.Enclosures) == 0 {
+		return stored
+	}
+	attrs := map[string]json.RawMessage{}
+	if json.Unmarshal(stored, &attrs) != nil || attrs == nil {
+		attrs = map[string]json.RawMessage{}
+	}
+	attrs["enclosures"] = item.Enclosures
+	merged, _ := json.Marshal(attrs)
+	return merged
 }
 
 // candidate is an item of a document on its way to become an entry.
@@ -549,6 +595,7 @@ func writeEntries(ctx context.Context, tx *store.Store, registry *hooks.Registry
 			// The states the document does not name stay as they are.
 			stored.Title, stored.Authors, stored.Content, stored.Link = e.Title, e.Authors, e.Content, e.Link
 			stored.Published, stored.Tags = e.Published, e.Tags
+			stored.Attributes = mergeEnclosures(stored.Attributes, e.Attributes)
 			if c.read != nil {
 				stored.IsRead = *c.read
 			}
@@ -743,7 +790,7 @@ func newCandidate(it *incoming, guid, feedAddress string, starredList bool, s se
 	c.entry = &store.Entry{
 		GUID: guid, Title: decodeChars.Replace(title), Authors: authors, Content: sanitize.HTML(body, address, nil),
 		Link: address, Published: published(it, s.location), LastSeen: now.Unix(), Tags: tags,
-		IsRead: s.readOnArrival, IsFavorite: c.starred,
+		IsRead: s.readOnArrival, IsFavorite: c.starred, Attributes: enclosureAttributes(it.Enclosure),
 	}
 	if c.read != nil {
 		c.entry.IsRead = *c.read

@@ -65,6 +65,20 @@ type media struct {
 	Length int64  `json:"length,omitempty"`
 }
 
+func mediaLength(raw json.RawMessage) int64 {
+	value := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(value, `"`) {
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return 0
+		}
+	}
+	length, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+	if err != nil || length < 1 {
+		return 0
+	}
+	return length
+}
+
 // item is an entry as a document holds it.
 type item struct {
 	FreshRSSID    string   `json:"frss:id"`
@@ -127,10 +141,10 @@ func newItem(e *store.Entry, f *store.Feed, labels []string) item {
 	}
 	var attrs struct {
 		Enclosures []struct {
-			URL    string `json:"url"`
-			Type   string `json:"type"`
-			Medium string `json:"medium"`
-			Length any    `json:"length"`
+			URL    string          `json:"url"`
+			Type   string          `json:"type"`
+			Medium string          `json:"medium"`
+			Length json.RawMessage `json:"length"`
 		} `json:"enclosures"`
 	}
 	// Attributes of another shape hold no enclosures.
@@ -139,15 +153,9 @@ func newItem(e *store.Entry, f *store.Feed, labels []string) item {
 		if enc.URL == "" {
 			continue
 		}
-		m := media{Href: enc.URL, Type: enc.Type}
+		m := media{Href: enc.URL, Type: enc.Type, Length: mediaLength(enc.Length)}
 		if m.Type == "" {
 			m.Type = enc.Medium
-		}
-		switch n := enc.Length.(type) {
-		case float64:
-			m.Length = int64(n)
-		case string:
-			m.Length, _ = strconv.ParseInt(strings.TrimSpace(n), 10, 64)
 		}
 		it.Enclosure = append(it.Enclosure, m)
 	}
