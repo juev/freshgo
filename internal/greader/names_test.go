@@ -82,6 +82,36 @@ func TestLabelNamesIgnoreCase(t *testing.T) {
 	})
 }
 
+func TestEditTagRemovesOwnNamedLabel(t *testing.T) {
+	eachEngine(t, func(t *testing.T, w *world) {
+		ctx := context.Background()
+		w.user("bob", "")
+		feed := w.feed(w.alice, &store.Feed{Name: "A", Priority: priorityMain})
+		w.entries(w.alice, &store.Entry{ID: second, FeedID: feed.ID, Title: "a"})
+		tag := &store.Tag{UserID: w.alice.ID, Name: "Example"}
+		if err := w.db.CreateTag(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.db.TagEntry(ctx, w.alice.ID, tag.ID, second); err != nil {
+			t.Fatal(err)
+		}
+
+		w.ok("/reader/api/0/edit-tag", "r=user/bob/label/Example&i=1000000")
+		if got := w.ids("n=10&s=user/-/label/Example"); !reflect.DeepEqual(got, []string{"1000000"}) {
+			t.Errorf("label after another user's removal = %v, want the entry to remain", got)
+		}
+
+		w.ok("/reader/api/0/edit-tag", "r=user/alice/label/Example&i=1000000")
+		if got := w.ids("n=10&s=user/-/label/Example"); len(got) != 0 {
+			t.Errorf("label stream after own removal = %v, want it empty", got)
+		}
+		tags, err := w.db.Tags(ctx, w.alice.ID)
+		if err != nil || len(tags) != 1 || tags[0].ID != tag.ID {
+			t.Errorf("labels after removing entry = %+v, %v; want the label to remain", tags, err)
+		}
+	})
+}
+
 // With a category and a label that differ only in case, as a FreshRSS import
 // can store, the exact name wins whichever of the two has it; any other case
 // is the category.
