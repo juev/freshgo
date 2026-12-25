@@ -139,18 +139,19 @@ func clean(input string) string {
 	return strings.Trim(spaces.ReplaceAllString(input, " "), phpSpace)
 }
 
-// cut finds what the expression matches in the input, removes every
-// occurrence of each matched text and returns the captured values; ok tells
-// whether anything matched.
+// cut removes what the expression matches outside quoted text and returns the
+// captured values; ok tells whether anything matched.
 func cut(input *string, re *regexp.Regexp) (values []string, ok bool) {
-	matches := re.FindAllStringSubmatchIndex(*input, -1)
+	whole := max(re.SubexpIndex("m"), 0)
+	matches := re.FindAllStringSubmatchIndex(hideQuotedText(*input), -1)
 	if len(matches) == 0 {
 		return nil, false
 	}
-	whole := max(re.SubexpIndex("m"), 0)
-	var texts []string
+	var rest strings.Builder
+	last := 0
 	for _, m := range matches {
-		texts = append(texts, (*input)[m[2*whole]:m[2*whole+1]])
+		rest.WriteString((*input)[last:m[2*whole]])
+		last = m[2*whole+1]
 		value := ""
 		for g := 1; g < len(m)/2; g++ {
 			if g != whole && m[2*g] >= 0 {
@@ -160,11 +161,8 @@ func cut(input *string, re *regexp.Regexp) (values []string, ok bool) {
 		}
 		values = append(values, value)
 	}
-	for _, text := range texts {
-		if text != "" {
-			*input = strings.ReplaceAll(*input, text, "")
-		}
-	}
+	rest.WriteString((*input)[last:])
+	*input = rest.String()
 	return values, true
 }
 

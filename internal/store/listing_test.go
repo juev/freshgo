@@ -243,6 +243,32 @@ var structuralSearches = []string{
 	"-pubdate:2014-03 OR L:2", "!(date:2014-03-15) word1", "S:0 L:1", "search:Second OR labels:home",
 }
 
+func TestSearchKeepsQuotedOperatorsInStorePrefilter(t *testing.T) {
+	eachEngine(t, func(t *testing.T, s *Store) {
+		ctx := context.Background()
+		u := mustUser(t, s, "alice")
+		feed := mustFeed(t, s, u.ID, "https://example.org/photo")
+		articles := []*Entry{
+			{FeedID: feed.ID, GUID: "literal", Title: "photo f:2.8 #foo"},
+			{FeedID: feed.ID, GUID: "decoy", Title: "photo .8", Tags: []string{"foo"}},
+		}
+		if err := s.InsertEntries(ctx, u.ID, articles); err != nil {
+			t.Fatal(err)
+		}
+		q, err := search.Parse(`intitle:"photo f:2.8 #foo"`, search.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := s.ListPage(ctx, u.ID, Listing{Search: q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].ID != articles[0].ID {
+			t.Fatalf("listing = %+v, want the literal title", got)
+		}
+	})
+}
+
 // R6: a search returns the entries search.Query.Match picks among all the
 // entries of the user, whatever the order and the size of the page.
 func TestSearchListsWhatMatches(t *testing.T) {
