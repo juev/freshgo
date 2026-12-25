@@ -287,11 +287,23 @@ func (p *parser) cutTexts(input *string, op operator) texts {
 }
 
 func (p *parser) cutTags(input *string, op operator) texts {
-	t := p.cutTexts(input, op)
-	for i, tag := range t.plain {
-		t.plain[i] = strings.Trim(strings.ReplaceAll(tag, "+", " "), phpSpace)
+	regex, _ := cut(input, op.regex)
+	quoted, _ := cut(input, op.quoted)
+	bare, _ := cut(input, op.bare)
+	for i, tag := range bare {
+		if !strings.Contains(tag, "+") {
+			continue
+		}
+		// The legacy space shorthand is a single plus between non-plus bytes.
+		decoded := []byte(tag)
+		for j := 1; j+1 < len(tag); j++ {
+			if tag[j] == '+' && tag[j-1] != '+' && tag[j+1] != '+' {
+				decoded[j] = ' '
+			}
+		}
+		bare[i] = string(decoded)
 	}
-	return t
+	return texts{plain: nonEmpty(append(quoted, bare...)), regex: p.compile(regex)}
 }
 
 func (p *parser) cutSpan(input *string, re *regexp.Regexp) span {
