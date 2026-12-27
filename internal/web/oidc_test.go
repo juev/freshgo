@@ -847,6 +847,49 @@ func TestOIDCAdministratorWithoutPassword(t *testing.T) {
 	})
 }
 
+func TestOIDCAuthenticationClockSkew(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		authOffset, issuedOffset int64
+		persistent               bool
+		wantFresh                bool
+	}{
+		{"ahead", 5, 5, false, true},
+		{"ahead of issuance", 5, 0, true, true},
+		{"outside tolerance", 6, 6, false, false},
+		{"outside tolerance persistent", 6, 6, true, false},
+		{"inconsistent issuance", 0, -6, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withProvider(t, func(t *testing.T, s *site, p *provider) {
+				now := s.clock().Unix()
+				if tc.persistent {
+					s.h.oidcSessionDuration = 7 * 24 * time.Hour
+				}
+				p.spoil = func(c map[string]any) {
+					c["auth_time"] = now + tc.authOffset
+					c["iat"] = now + tc.issuedOffset
+				}
+				if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther || s.signedInAs() == "" {
+					t.Fatalf("ordinary sign-in returned %d", a.status)
+				}
+				session, err := s.db.Session(t.Context(), tokenHash(s.cookies[sessionCookie].Value), now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.wantFresh {
+					if session.Authenticated != now {
+						t.Fatalf("authenticated at %d, want %d", session.Authenticated, now)
+					}
+					s.shown("/admin/users")
+				} else if a := s.get("/admin/users"); session.Authenticated != 0 || !strings.HasPrefix(a.header.Get("Location"), "/reauth?") {
+					t.Fatal("invalid authentication time granted recent authentication")
+				}
+			})
+		})
+	}
+}
+
 func TestOIDCAuthenticationTime(t *testing.T) {
 	withProvider(t, func(t *testing.T, s *site, p *provider) {
 		now := s.clock()
@@ -867,7 +910,7 @@ func TestOIDCAuthenticationTime(t *testing.T) {
 		if a := s.get(admin); !strings.HasPrefix(a.header.Get("Location"), "/reauth?") {
 			t.Fatal("silent SSO granted recent authentication")
 		}
-		for _, at := range []int64{first, 0, now.Unix() + 60} {
+		for _, at := range []int64{first, 0, now.Unix() - 6, now.Unix() + 6} {
 			p.spoil = func(c map[string]any) {
 				if at == 0 {
 					delete(c, "auth_time")
@@ -879,7 +922,7 @@ func TestOIDCAuthenticationTime(t *testing.T) {
 				t.Fatalf("reauth with auth_time %d: status %d, max_age %q", at, a.status, p.lastCode.maxAge)
 			}
 		}
-		p.spoil = nil
+		p.spoil = func(c map[string]any) { c["auth_time"] = now.Unix() - 5 }
 		if a := p.signIn(s, admin, nil); a.status != http.StatusSeeOther || p.lastCode.maxAge != "0" {
 			t.Fatal("fresh reauthentication failed")
 		}

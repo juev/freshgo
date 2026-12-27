@@ -319,9 +319,15 @@ func (h *Handler) oidcIdentity(r *http.Request, system store.System, attempt oid
 	if err := idToken.Claims(&claims); err != nil {
 		return claims, err
 	}
-	// An SSO response can issue a new token without authenticating the user again.
-	// An omitted auth_time leaves the session stale for sensitive operations.
-	if claims.AuthTime < attempt.ReauthAfter || claims.AuthTime > h.now().Unix() || claims.AuthTime > idToken.IssuedAt.Unix() {
+	// A bad auth_time cannot establish freshness, but need not block reading.
+	const skewSeconds = 5
+	latest := min(h.now().Unix(), idToken.IssuedAt.Unix())
+	if claims.AuthTime <= 0 || claims.AuthTime > latest+skewSeconds {
+		claims.AuthTime = 0
+	} else {
+		claims.AuthTime = min(claims.AuthTime, latest)
+	}
+	if attempt.ReauthAfter > 0 && (claims.AuthTime == 0 || claims.AuthTime < attempt.ReauthAfter-skewSeconds) {
 		return claims, fmt.Errorf("%w: invalid or insufficient authentication time", errOIDC)
 	}
 	claims.Issuer, claims.Subject = idToken.Issuer, idToken.Subject

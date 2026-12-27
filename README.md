@@ -456,7 +456,7 @@ For persistent sessions, `FRESHGO_OIDC_SESSION_MAX_AGE` sets the interval betwee
 
 Changing the issuer, client ID or administrator group invalidates persistent OIDC sessions. They also require the provider and client secret to remain configured.
 
-For actions that require recent authentication, FreshGo checks the ID token’s `auth_time`. A provider check alone does not count as a fresh login. If the claim is missing or too old, the user can authenticate again through the provider (`max_age=0`), a password or a passkey, where available. Providers that omit `auth_time` cannot confirm recent authentication.
+For actions that require recent authentication, FreshGo checks the ID token’s `auth_time`. A provider check alone does not count as a fresh login. FreshGo allows five seconds of clock skew. A missing or implausible timestamp still allows ordinary sign-in. If recent authentication cannot be confirmed, the user can authenticate again through the provider (`max_age=0`), a password or a passkey, where available. Providers that omit `auth_time` cannot confirm recent authentication.
 
 ### Signing in with a passkey
 
