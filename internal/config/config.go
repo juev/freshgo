@@ -36,7 +36,9 @@ const (
 	EnvSMTPURL = "FRESHGO_SMTP_URL"
 	// EnvOIDCClientSecret is the secret of the client the installation is
 	// at its OpenID Connect provider.
-	EnvOIDCClientSecret = "FRESHGO_OIDC_CLIENT_SECRET"
+	EnvOIDCClientSecret    = "FRESHGO_OIDC_CLIENT_SECRET"
+	EnvOIDCSessionDuration = "FRESHGO_OIDC_SESSION_DURATION"
+	EnvOIDCSessionMaxAge   = "FRESHGO_OIDC_SESSION_MAX_AGE"
 	// EnvTranslateURL, EnvTranslateKey and EnvTranslateModel name the
 	// service that translates entries: the address of an OpenAI-compatible
 	// API, its key and a model.
@@ -113,6 +115,11 @@ type Config struct {
 	// client named in the settings of the installation; without it nobody
 	// signs in through a provider.
 	OIDCClientSecret string
+	// OIDCSessionDuration is the idle timeout for persistent OIDC sessions.
+	// Zero keeps browser-only sessions.
+	OIDCSessionDuration time.Duration
+	// OIDCSessionMaxAge limits time between provider checks for persistent logins.
+	OIDCSessionMaxAge time.Duration
 	// TranslateURL, TranslateKey and TranslateModel name the service that
 	// translates entries: the address of an OpenAI-compatible API without
 	// "/chat/completions", its key and a model. All empty, and nothing is
@@ -178,6 +185,20 @@ func Bind(fs *flag.FlagSet, getenv func(string) string) *Config {
 		"SMTP server for the letters that confirm e-mail addresses: smtp[s]://user:password@host:port?from=address ($"+EnvSMTPURL+")")
 	fs.StringVar(&c.OIDCClientSecret, "oidc-client-secret", getenv(EnvOIDCClientSecret),
 		"secret of the OpenID Connect client set up on the page of authentication ($"+EnvOIDCClientSecret+")")
+	bindOIDCDuration := func(dst *time.Duration, d time.Duration, flagName, envName, help string) {
+		if raw := getenv(envName); raw != "" {
+			var err error
+			d, err = time.ParseDuration(raw)
+			if err != nil {
+				c.invalid = errors.Join(c.invalid, fmt.Errorf("$%s: %w", envName, err))
+			}
+		}
+		fs.DurationVar(dst, flagName, d, help+" ($"+envName+")")
+	}
+	bindOIDCDuration(&c.OIDCSessionDuration, 0, "oidc-session-duration", EnvOIDCSessionDuration,
+		"idle timeout for persistent OpenID Connect sessions; zero keeps browser-only sessions")
+	bindOIDCDuration(&c.OIDCSessionMaxAge, 24*time.Hour, "oidc-session-max-age", EnvOIDCSessionMaxAge,
+		"maximum time between provider checks for persistent OpenID Connect sessions")
 	fs.StringVar(&c.TranslateURL, "translate-url", getenv(EnvTranslateURL),
 		"address of the OpenAI-compatible API that translates entries, without /chat/completions ($"+EnvTranslateURL+")")
 	fs.StringVar(&c.BrowserURL, "browser-url", getenv(EnvBrowserURL),
@@ -264,6 +285,15 @@ func (c *Config) Validate() error {
 	}
 	if c.RefreshInterval <= 0 {
 		return fmt.Errorf("refresh interval %s: want a positive duration", c.RefreshInterval)
+	}
+	if c.OIDCSessionDuration < 0 || c.OIDCSessionDuration%time.Second != 0 {
+		return fmt.Errorf("OIDC session duration %s: want a non-negative number of whole seconds", c.OIDCSessionDuration)
+	}
+	if c.OIDCSessionMaxAge < 0 || c.OIDCSessionMaxAge%time.Second != 0 {
+		return fmt.Errorf("OIDC session maximum age %s: want a non-negative number of whole seconds", c.OIDCSessionMaxAge)
+	}
+	if c.OIDCSessionDuration > 0 && c.OIDCSessionMaxAge == 0 {
+		return errors.New("persistent OIDC sessions require a positive maximum age")
 	}
 	if _, err := c.Proxies(); err != nil {
 		return err

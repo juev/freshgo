@@ -87,7 +87,7 @@ func (h *Handler) stillLoggedIn(r *http.Request, who *identity) bool {
 	if err != nil {
 		return false
 	}
-	now, err := h.identify(r, system)
+	now, err := h.identify(nil, r, &request{system: system})
 	if err != nil || now == nil || now.anonymous || now.user.ID != who.user.ID {
 		return false
 	}

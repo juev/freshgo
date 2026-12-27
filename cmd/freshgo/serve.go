@@ -255,7 +255,9 @@ func runServe(ctx context.Context, e env, args []string) (err error) {
 	broker := newEvents(db, changed)
 	pages, err := web.New(web.Options{
 		DB: db, Refresher: s.refresher, Hooks: s.registry, Log: s.log, BaseURL: conf.BaseURL, Version: buildVersion(),
-		TrustedProxies: proxies, FetchAllowlist: conf.Allowlist(), Mailer: mailer, OIDCClientSecret: conf.OIDCClientSecret, Images: s.images, Services: s.images, Sources: s.images,
+		TrustedProxies: proxies, FetchAllowlist: conf.Allowlist(), Mailer: mailer, OIDCClientSecret: conf.OIDCClientSecret,
+		OIDCSessionDuration: conf.OIDCSessionDuration, OIDCSessionMaxAge: conf.OIDCSessionMaxAge,
+		Images: s.images, Services: s.images, Sources: s.images,
 		Translator: s.translator, PushKey: conf.VAPIDPublicKey, Guard: guard, Events: broker,
 	})
 	if err != nil {

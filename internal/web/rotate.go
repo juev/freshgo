@@ -15,9 +15,13 @@ func successor(old *store.Session, now time.Time, life time.Duration) (*store.Se
 	if err != nil {
 		return nil, "", err
 	}
+	created := now.Unix()
+	if old.OIDCProvider != "" {
+		created = old.Created
+	}
 	return &store.Session{
 		TokenHash: tokenHash(token), UserID: old.UserID,
-		Created: now.Unix(), Used: now.Unix(), Expires: now.Add(life).Unix(),
-		Persistent: old.Persistent, Authenticated: old.Authenticated,
+		Created: created, Used: now.Unix(), Expires: now.Add(life).Unix(),
+		Persistent: old.Persistent, Authenticated: old.Authenticated, OIDCProvider: old.OIDCProvider,
 	}, token, nil
 }

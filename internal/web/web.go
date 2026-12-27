@@ -72,6 +72,10 @@ type Options struct {
 	// OpenID Connect provider; empty when the server was given none, and
 	// then nobody signs in through a provider.
 	OIDCClientSecret string
+	// OIDCSessionDuration makes OIDC sessions persistent for this idle period.
+	OIDCSessionDuration time.Duration
+	// OIDCSessionMaxAge limits how long a persistent OIDC login can go between provider checks.
+	OIDCSessionMaxAge time.Duration
 	// Translator translates entries; nil when the server was given no
 	// service for it, and then no entry offers to be translated.
 	Translator *translate.Translator
@@ -97,7 +101,7 @@ type Handler struct {
 	// pushKey is empty when notifications are not offered.
 	pushKey string
 	hooks   *hooks.Registry
-	baseURL    string
+	baseURL string
 	// prefix is the path of the public address, without a trailing slash.
 	prefix  string
 	version string
@@ -127,16 +131,18 @@ type Handler struct {
 	// first few, registered caps them for everybody.
 	registrants authguard.Guard
 	registered  window
-	decoys  authguard.Decoys
-	now     func() time.Time
-	images  Fetcher
+	decoys      authguard.Decoys
+	now         func() time.Time
+	images      Fetcher
 	// services is Options.Services.
 	services Fetcher
 	// sources is Options.Sources.
 	sources Fetcher
 	// oidcSecret and oidc are what signing in through a provider takes.
-	oidcSecret string
-	oidc       oidcProviders
+	oidcSecret          string
+	oidcSessionDuration time.Duration
+	oidcSessionMaxAge   time.Duration
+	oidc                oidcProviders
 	// versions are the versions of the public documents handed out.
 	versions versions
 	// events is Options.Events; heartbeat is how often a stream of them
@@ -163,6 +169,11 @@ func New(o Options) (*Handler, error) {
 	h.images = o.Images
 	h.services = o.Services
 	h.sources = o.Sources
+	h.oidcSessionDuration = o.OIDCSessionDuration
+	h.oidcSessionMaxAge = o.OIDCSessionMaxAge
+	if h.oidcSessionMaxAge == 0 {
+		h.oidcSessionMaxAge = 24 * time.Hour
+	}
 	h.oidcSecret, h.oidc.client = o.OIDCClientSecret, &http.Client{Timeout: oidcTimeout}
 	if o.BaseURL != "" {
 		public, err := url.Parse(o.BaseURL)
@@ -375,12 +386,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.broken(w, r, err)
 			return
 		}
-		who, err := h.identify(r, system)
+		s := &request{system: system}
+		s.who, err = h.identify(w, r, s)
 		if err != nil {
 			h.broken(w, r, err)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), requestKey{}, &request{system: system, who: who}))
+		r = r.WithContext(context.WithValue(r.Context(), requestKey{}, s))
 	}
 	h.crossOrigin.Handler(http.HandlerFunc(h.route)).ServeHTTP(w, r)
 }

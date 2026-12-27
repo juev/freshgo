@@ -71,6 +71,7 @@ type System struct {
 	// OIDC names the OpenID Connect provider visitors can sign in through,
 	// next to the login by password.
 	OIDC OIDC `json:"oidc"`
+
 	// MediaProxy says which images of entries the server hands out from
 	// its own address: "none", "http-only" or "all" (internal/mediaproxy).
 	MediaProxy string `json:"media_proxy"`
@@ -94,6 +95,14 @@ type OIDC struct {
 	// administrators here, and nobody else who signs in through it; empty
 	// leaves administration to this installation.
 	AdminGroup string `json:"admin_group"`
+}
+
+// OIDCProvider identifies the provider configuration that granted a persistent login.
+func (s System) OIDCProvider() string {
+	if s.AuthType != AuthForm || s.OIDC.Issuer == "" || s.OIDC.ClientID == "" {
+		return ""
+	}
+	return fmt.Sprintf("%q %q %q", s.OIDC.Issuer, s.OIDC.ClientID, s.OIDC.AdminGroup)
 }
 
 // Limits bound what users may take up.
@@ -228,5 +237,11 @@ func (s *Store) SetSystem(ctx context.Context, system System) error {
 	if err != nil {
 		return fmt.Errorf("store: set setting %q: %w", SettingSystem, err)
 	}
-	return s.SetSetting(ctx, SettingSystem, string(value))
+	return s.InTx(ctx, func(tx *Store) error {
+		if err := tx.SetSetting(ctx, SettingSystem, string(value)); err != nil {
+			return err
+		}
+		_, err := tx.exec(ctx, "DELETE FROM sessions WHERE oidc_provider <> ?", system.OIDCProvider())
+		return err
+	})
 }

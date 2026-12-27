@@ -19,17 +19,39 @@ type Session struct {
 	// Persistent is a session that outlives the browser: the user asked
 	// to be remembered.
 	Persistent bool
-	// Authenticated is when the user last typed the password.
+	// Authenticated is the last verified authentication time, or zero if unknown.
 	Authenticated int64
+	// OIDCProvider is empty for logins without periodic provider checks.
+	OIDCProvider string
 }
 
 // CreateSession stores a new session.
 func (s *Store) CreateSession(ctx context.Context, session *Session) error {
+	if session.OIDCProvider == "" {
+		return s.insertSession(ctx, session)
+	}
+	return s.InTx(ctx, func(tx *Store) error {
+		// Serialize new logins with SetSystem, including password rotations.
+		if _, err := tx.exec(ctx, "UPDATE settings SET value = value WHERE name = ?", SettingSystem); err != nil {
+			return err
+		}
+		system, err := tx.System(ctx)
+		if err != nil {
+			return err
+		}
+		if system.OIDCProvider() != session.OIDCProvider {
+			return fmt.Errorf("store: OIDC provider changed during sign-in")
+		}
+		return tx.insertSession(ctx, session)
+	})
+}
+
+func (s *Store) insertSession(ctx context.Context, session *Session) error {
 	_, err := s.exec(ctx, `
-		INSERT INTO sessions (token_hash, user_id, created, used, expires, persistent, authenticated)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO sessions (token_hash, user_id, created, used, expires, persistent, authenticated, oidc_provider)
+		VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		session.TokenHash, session.UserID, session.Created, session.Used, session.Expires,
-		session.Persistent, session.Authenticated)
+		session.Persistent, session.Authenticated, session.OIDCProvider)
 	if err != nil {
 		return fmt.Errorf("store: create session: %w", err)
 	}
@@ -41,10 +63,10 @@ func (s *Store) CreateSession(ctx context.Context, session *Session) error {
 func (s *Store) Session(ctx context.Context, tokenHash string, now int64) (*Session, error) {
 	session := &Session{}
 	err := s.queryRow(ctx, `
-		SELECT token_hash, user_id, created, used, expires, persistent, authenticated
+		SELECT token_hash, user_id, created, used, expires, persistent, authenticated, COALESCE(oidc_provider, '')
 		FROM sessions WHERE token_hash = ? AND expires > ?`, tokenHash, now).
 		Scan(&session.TokenHash, &session.UserID, &session.Created, &session.Used, &session.Expires,
-			&session.Persistent, &session.Authenticated)
+			&session.Persistent, &session.Authenticated, &session.OIDCProvider)
 	if err != nil {
 		return nil, fmt.Errorf("store: session: %w", err)
 	}

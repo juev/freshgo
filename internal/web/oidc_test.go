@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -66,7 +67,8 @@ type provider struct {
 }
 
 type providerCode struct {
-	nonce, challenge, user, scope string
+	nonce, challenge, user, scope, maxAge string
+	issued                                int64
 }
 
 // releases reports whether the provider gives the groups to the client of the
@@ -158,7 +160,7 @@ func (p *provider) token(w http.ResponseWriter, r *http.Request) {
 	}
 	claims := map[string]any{
 		"iss": p.server.URL, "aud": oidcTestClient, "sub": "subject of " + code.user,
-		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
+		"exp": time.Now().Add(time.Hour).Unix(), "iat": code.issued, "auth_time": code.issued,
 		"nonce": code.nonce, "preferred_username": code.user,
 	}
 	p.lastCode = code
@@ -200,7 +202,7 @@ func (p *provider) signIn(s *site, next string, change func(back url.Values)) an
 		s.t.Fatalf("what the provider is asked: %v", q)
 	}
 	code := fmt.Sprintf("code-%d", len(p.codes)+1)
-	p.codes[code] = providerCode{nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), user: p.user, scope: q.Get("scope")}
+	p.codes[code] = providerCode{nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), user: p.user, scope: q.Get("scope"), maxAge: q.Get("max_age"), issued: s.h.now().Unix()}
 	back := url.Values{"code": {code}, "state": {q.Get("state")}}
 	if change != nil {
 		change(back)
@@ -277,6 +279,142 @@ func TestOIDCSignIn(t *testing.T) {
 		}
 		if a := p.signIn(s, "/"+strings.Repeat("a", maxOIDCNext), nil); a.status != http.StatusSeeOther || a.header.Get("Location") != "/" {
 			t.Errorf("a sign-in with a landing page too long to keep: status %d, Location %.40q", a.status, a.header.Get("Location"))
+		}
+	})
+}
+
+func TestOIDCPersistentSession(t *testing.T) {
+	withProvider(t, func(t *testing.T, s *site, p *provider) {
+		const idle = 14 * 24 * time.Hour
+		start := time.Now().Truncate(time.Second)
+		now := start
+		s.h.now = func() time.Time { return now }
+		s.h.oidcSessionDuration = idle
+		s.h.oidcSessionMaxAge = 30 * 24 * time.Hour
+		s.system(func(system *store.System) { system.Limits.CookieDuration = 7 * 86400 })
+
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther {
+			t.Fatalf("OIDC callback returned %d: %s", a.status, a.body)
+		}
+		cookie := s.cookies[sessionCookie]
+		if cookie == nil || cookie.MaxAge != int(idle/time.Second) || !cookie.Secure || !cookie.HttpOnly {
+			t.Fatalf("session cookie = %+v, want a secure, persistent two-week cookie", cookie)
+		}
+		hash := tokenHash(cookie.Value)
+		assertExpiry := func(want time.Time) {
+			t.Helper()
+			session, err := s.db.Session(t.Context(), hash, now.Unix())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !session.Persistent || session.Expires != want.Unix() {
+				t.Fatalf("session persistent = %v, expiry = %d, want %d", session.Persistent, session.Expires, want.Unix())
+			}
+		}
+		assertExpiry(start.Add(idle))
+
+		password := url.Values{"password": {"alice-web-password"}, "new": {"new-password"}, "again": {"new-password"}}
+		if a := s.post("/settings/profile/password", password); a.status != http.StatusSeeOther {
+			t.Fatalf("password change returned %d: %s", a.status, a.body)
+		}
+		cookie = s.cookies[sessionCookie]
+		if cookie == nil || cookie.MaxAge != int(idle/time.Second) || tokenHash(cookie.Value) == hash {
+			t.Fatalf("password change did not rotate the two-week session cookie")
+		}
+		hash = tokenHash(cookie.Value)
+		assertExpiry(start.Add(idle))
+
+		now = start.Add(13 * 24 * time.Hour)
+		a := s.get("/test/whoami")
+		if a.status != http.StatusOK || !strings.Contains(a.header.Get("Set-Cookie"), "Max-Age=1209600") {
+			t.Fatalf("active session returned %d, want success with a renewed cookie", a.status)
+		}
+		assertExpiry(now.Add(idle))
+
+		now = now.Add(idle)
+		if who := s.signedInAs(); who != "" {
+			t.Errorf("idle session still signed in as %q", who)
+		}
+	})
+}
+
+func TestOIDCShorterIdleTimeout(t *testing.T) {
+	withProvider(t, func(t *testing.T, s *site, p *provider) {
+		now := time.Now().Truncate(time.Second)
+		s.h.now = func() time.Time { return now }
+		s.h.oidcSessionDuration = 14 * 24 * time.Hour
+		s.h.oidcSessionMaxAge = 24 * time.Hour
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther {
+			t.Fatalf("initial sign-in returned %d", a.status)
+		}
+
+		// The stored expiry still reflects the longer timeout.
+		s.h.oidcSessionDuration = 12 * time.Hour
+		now = now.Add(24 * time.Hour)
+		if a := s.get("/login"); a.status != http.StatusOK {
+			t.Fatalf("expired session returned %d, want the login form", a.status)
+		}
+	})
+}
+
+func TestOIDCSessionRequiresProviderCheck(t *testing.T) {
+	withProvider(t, func(t *testing.T, s *site, p *provider) {
+		const maxAge = 24 * time.Hour
+		start := time.Now().Truncate(time.Second)
+		now := start
+		s.h.now = func() time.Time { return now }
+		s.h.oidcSessionDuration = 14 * 24 * time.Hour
+		s.h.oidcSessionMaxAge = maxAge
+
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther {
+			t.Fatalf("initial sign-in returned %d", a.status)
+		}
+		now = start.Add(2 * time.Minute)
+		password := url.Values{"password": {"alice-web-password"}, "new": {"new-password"}, "again": {"new-password"}}
+		oldCookie := s.cookies[sessionCookie]
+		if a := s.post("/settings/profile/password", password); a.status != http.StatusSeeOther {
+			t.Fatalf("password change returned %d", a.status)
+		}
+		copied := s.cookies[sessionCookie]
+		if copied.Value == oldCookie.Value {
+			t.Fatal("password change did not rotate the session")
+		}
+		now = start.Add(maxAge - time.Second)
+		if a := s.get("/test/whoami"); a.status != http.StatusOK || a.header.Get("Set-Cookie") == "" {
+			t.Fatalf("expected idle renewal just before the provider check, got %d", a.status)
+		}
+		now = start.Add(maxAge)
+		if who := s.signedInAs(); who != "" {
+			t.Fatalf("session at its provider-check deadline signed in as %q", who)
+		}
+		a := s.get("/subscriptions")
+		login := a.header.Get("Location")
+		if a.status != http.StatusSeeOther || login != "/login?next=%2Fsubscriptions" {
+			t.Fatalf("protected page returned %d, Location %q", a.status, login)
+		}
+		if a := s.get(login); a.status != http.StatusSeeOther || a.header.Get("Location") != "/oidc/login?next=%2Fsubscriptions" {
+			t.Fatalf("login did not start a provider check, got %d, Location %q", a.status, a.header.Get("Location"))
+		}
+		if a := s.do(http.MethodGet, login, map[string]string{"HX-Request": "true"}); a.status != http.StatusNoContent || a.header.Get("HX-Redirect") != "/oidc/login?next=%2Fsubscriptions" {
+			t.Fatalf("HTMX login did not start a top-level provider check, got %d", a.status)
+		}
+		if a := p.signIn(s, "/subscriptions", func(q url.Values) { q.Set("error", "login_required") }); a.status != http.StatusForbidden {
+			t.Fatalf("unsuccessful provider check returned %d", a.status)
+		}
+		if who := s.signedInAs(); who != "" {
+			t.Fatalf("failed check restored %q", who)
+		}
+		if a := p.signIn(s, "/subscriptions", nil); a.status != http.StatusSeeOther || a.header.Get("Location") != "/subscriptions" {
+			t.Fatalf("successful provider check returned %d, Location %q", a.status, a.header.Get("Location"))
+		}
+		if s.cookies[sessionCookie].Value == copied.Value {
+			t.Fatal("successful check reused the old cookie")
+		}
+		if _, err := s.db.Session(t.Context(), tokenHash(copied.Value), now.Unix()); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("old session lookup error = %v, want not found", err)
+		}
+		if who := s.signedInAs(); who != "alice, administrator" {
+			t.Fatalf("after the check signed in as %q", who)
 		}
 	})
 }
@@ -705,6 +843,138 @@ func TestOIDCAdministratorWithoutPassword(t *testing.T) {
 		}
 		if a := s.post("/settings/profile/password", first); a.status != http.StatusSeeOther || readPreferences(s.user("alice")).PasswordHash == "" {
 			t.Errorf("a first password with a fresh login: status %d", a.status)
+		}
+	})
+}
+
+func TestOIDCAuthenticationTime(t *testing.T) {
+	withProvider(t, func(t *testing.T, s *site, p *provider) {
+		now := s.clock()
+		s.h.oidcSessionDuration = 7 * 24 * time.Hour
+		const admin = "/admin/users"
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther {
+			t.Fatal(a.status)
+		}
+		first := now.Unix()
+		*now = now.Add(24 * time.Hour)
+		p.spoil = func(c map[string]any) { c["auth_time"] = first }
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther || p.lastCode.maxAge != "" {
+			t.Fatal("periodic check should allow SSO")
+		}
+		if s.signedInAs() == "" {
+			t.Fatal("SSO lost reading access")
+		}
+		if a := s.get(admin); !strings.HasPrefix(a.header.Get("Location"), "/reauth?") {
+			t.Fatal("silent SSO granted recent authentication")
+		}
+		for _, at := range []int64{first, 0, now.Unix() + 60} {
+			p.spoil = func(c map[string]any) {
+				if at == 0 {
+					delete(c, "auth_time")
+				} else {
+					c["auth_time"] = at
+				}
+			}
+			if a := p.signIn(s, admin, nil); a.status != http.StatusBadGateway || p.lastCode.maxAge != "0" {
+				t.Fatalf("reauth with auth_time %d: status %d, max_age %q", at, a.status, p.lastCode.maxAge)
+			}
+		}
+		p.spoil = nil
+		if a := p.signIn(s, admin, nil); a.status != http.StatusSeeOther || p.lastCode.maxAge != "0" {
+			t.Fatal("fresh reauthentication failed")
+		}
+		s.shown(admin)
+		*now = now.Add(24 * time.Hour)
+		p.spoil = func(c map[string]any) { delete(c, "auth_time") }
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther || s.signedInAs() == "" {
+			t.Fatal("missing auth_time blocked reading")
+		}
+		if a := s.get(admin); !strings.HasPrefix(a.header.Get("Location"), "/reauth?") {
+			t.Fatal("missing auth_time granted recent authentication")
+		}
+	})
+}
+
+func TestOIDCPersistentSessionRequiresProvider(t *testing.T) {
+	for _, field := range []string{"issuer", "client", "secret", "disabled"} {
+		t.Run(field, func(t *testing.T) {
+			withProvider(t, func(t *testing.T, s *site, p *provider) {
+				s.h.oidcSessionDuration = 7 * 24 * time.Hour
+				if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther {
+					t.Fatal(a.status)
+				}
+				hash := tokenHash(s.cookies[sessionCookie].Value)
+				switch field {
+				case "issuer":
+					s.system(func(sys *store.System) { sys.OIDC.Issuer = "https://another.example" })
+				case "client":
+					s.system(func(sys *store.System) { sys.OIDC.ClientID = "another" })
+				case "secret":
+					s.h.oidcSecret = ""
+				case "disabled":
+					s.system(func(sys *store.System) { sys.OIDC = store.OIDC{} })
+				}
+				if s.signedInAs() != "" {
+					t.Fatal("old session still accepted")
+				}
+				if _, err := s.db.Session(t.Context(), hash, s.h.now().Unix()); !errors.Is(err, store.ErrNotFound) {
+					t.Fatalf("session lookup: %v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestOIDCRestoringProviderDoesNotRestoreSessions(t *testing.T) {
+	withProvider(t, func(t *testing.T, s *site, p *provider) {
+		s.h.oidcSessionDuration = 7 * 24 * time.Hour
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther {
+			t.Fatal(a.status)
+		}
+		original := s.cookies[sessionCookie]
+		delete(s.cookies, sessionCookie)
+		if a := s.login("alice", "alice-web-password", nil); a.status != http.StatusSeeOther {
+			t.Fatal(a.status)
+		}
+		const path = "/admin/authentication"
+		for _, client := range []string{"changed", oidcTestClient} {
+			form := s.formAt(path, path)
+			form.Set("oidc_client_id", client)
+			s.follow(path, form)
+		}
+		s.cookies[sessionCookie] = original
+		if s.signedInAs() != "" {
+			t.Fatal("restoring the client revived a revoked session")
+		}
+	})
+}
+
+func TestOIDCLogoutDuringRecheck(t *testing.T) {
+	withProvider(t, func(t *testing.T, s *site, p *provider) {
+		now := s.clock()
+		s.h.oidcSessionDuration = 7 * 24 * time.Hour
+		if a := p.signIn(s, "/", nil); a.status != http.StatusSeeOther {
+			t.Fatal(a.status)
+		}
+		token := s.cookies[sessionCookie].Value
+		if strings.Contains(token, ".") {
+			t.Fatal("provider metadata in cookie")
+		}
+		hash := tokenHash(token)
+		session, err := s.db.Session(t.Context(), hash, now.Unix())
+		if err != nil || session.OIDCProvider == "" {
+			t.Fatalf("missing stored provider: %v", err)
+		}
+		*now = now.Add(24 * time.Hour)
+		if a := s.post("/logout", nil); a.status != http.StatusSeeOther {
+			t.Fatal(a.status)
+		}
+		if _, err := s.db.Session(t.Context(), hash, now.Unix()); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("session after logout: %v", err)
+		}
+		s.system(func(sys *store.System) { sys.OIDC.ClientID = "changed" })
+		if err := s.db.CreateSession(t.Context(), session); err == nil {
+			t.Fatal("accepted a session issued under the previous provider")
 		}
 	})
 }

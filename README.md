@@ -351,6 +351,8 @@ Every setting is a flag and an environment variable, and can be written in a con
 | `-websub` | `FRESHGO_WEBSUB` | off | Subscribe to the WebSub hubs feeds announce. |
 | `-trusted-proxies` | `FRESHGO_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | Reverse proxies whose word is taken for who the user is and for the address of the browser: addresses or CIDR ranges, separated by commas. |
 | `-oidc-client-secret` | `FRESHGO_OIDC_CLIENT_SECRET` | | Secret of the client the installation is at its OpenID Connect provider; see "Signing in through a provider". |
+| `-oidc-session-duration` | `FRESHGO_OIDC_SESSION_DURATION` | `0s` | Idle timeout for persistent OpenID Connect logins. Zero uses browser-session cookies. |
+| `-oidc-session-max-age` | `FRESHGO_OIDC_SESSION_MAX_AGE` | `24h` | Maximum time between provider checks for persistent OIDC logins. Must be positive when persistence is enabled. |
 | `-translate-url` | `FRESHGO_TRANSLATE_URL` | | Address of the OpenAI-compatible API that translates articles, without `/chat/completions`; see "Translating articles". |
 | `-translate-key` | `FRESHGO_TRANSLATE_KEY` | | Key of that API. |
 | `-translate-model` | `FRESHGO_TRANSLATE_MODEL` | | Model that translates. |
@@ -447,6 +449,14 @@ Next to the login by password, users can sign in through an OpenID Connect provi
 3. On the page "Authentication", enter the address of the provider (the issuer: the address its `/.well-known/openid-configuration` lies under) and the client ID.
 
 The login page then has a link to the provider. At the first sign-in of an account of the provider, freshgo binds that account (the issuer and the subject of its ID token) to the user named in the claim `preferred_username`, which has to be a user name here; later sign-ins find the user by the subject, so a changed name keeps the user, and another account that takes the same name is refused. A name nobody has gets a user when "Create a user for a name the reverse proxy or the provider vouches for" is on, and is refused otherwise. Administrators are made in freshgo, unless the field "Group of administrators" names a group: then the provider decides, at every sign-in, through the claim `groups`, which the provider has to release: freshgo asks for the scope `groups` when the provider lists it, and reads the claim from the ID token or, failing that, from the userinfo endpoint. When the claim is in neither, the log says so and the user is not an administrator. The API passwords of apps are not touched.
+
+Set `FRESHGO_OIDC_SESSION_DURATION` to a positive duration to keep new sign-ins across browser restarts. Activity renews the session and its cookie. Sign in again after enabling this setting.
+
+For persistent sessions, `FRESHGO_OIDC_SESSION_MAX_AGE` sets the interval between provider checks. Once the interval has elapsed, the next visit to a protected page starts the provider sign-in flow. The provider can reuse its own login, and FreshGo replaces the session token after a successful check.
+
+Changing the issuer, client ID or administrator group invalidates persistent OIDC sessions. They also require the provider and client secret to remain configured.
+
+For actions that require recent authentication, FreshGo checks the ID token’s `auth_time`. A provider check alone does not count as a fresh login. If the claim is missing or too old, the user can authenticate again through the provider (`max_age=0`), a password or a passkey, where available. Providers that omit `auth_time` cannot confirm recent authentication.
 
 ### Signing in with a passkey
 

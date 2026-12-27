@@ -631,7 +631,7 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	life := time.Duration(0)
 	if who.session != nil {
-		life = sessionLife(who.session.Persistent, state(r).system)
+		life = h.sessionLife(who.session, state(r).system)
 	}
 	token, err := h.setWebPassword(ctx, who.user.ID, hash, who.session, life)
 	if err != nil {

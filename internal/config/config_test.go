@@ -132,6 +132,46 @@ func TestWebSubSetting(t *testing.T) {
 	}
 }
 
+func TestOIDCSessionDuration(t *testing.T) {
+	env := map[string]string{EnvOIDCSessionDuration: "336h"}
+	if got := parse(t, nil).OIDCSessionDuration; got != 0 {
+		t.Errorf("default duration = %s, want zero", got)
+	}
+	cfg := parse(t, env)
+	if err := cfg.Validate(); err != nil || cfg.OIDCSessionDuration != 336*time.Hour {
+		t.Errorf("duration = %s, validation error = %v", cfg.OIDCSessionDuration, err)
+	}
+	if got := parse(t, env, "-oidc-session-duration", "0").OIDCSessionDuration; got != 0 {
+		t.Errorf("flag override = %s, want zero", got)
+	}
+	for _, value := range []string{"14d", "-1h", "500ms"} {
+		if err := parse(t, map[string]string{EnvOIDCSessionDuration: value}).Validate(); err == nil {
+			t.Errorf("duration %q was accepted", value)
+		}
+	}
+}
+
+func TestOIDCSessionMaxAge(t *testing.T) {
+	env := map[string]string{EnvOIDCSessionDuration: "336h"}
+	cfg := parse(t, env)
+	if err := cfg.Validate(); err != nil || cfg.OIDCSessionMaxAge != 24*time.Hour {
+		t.Errorf("maximum age = %s, validation error = %v", cfg.OIDCSessionMaxAge, err)
+	}
+	cfg = parse(t, env, "-oidc-session-max-age", "2h")
+	if err := cfg.Validate(); err != nil || cfg.OIDCSessionMaxAge != 2*time.Hour {
+		t.Errorf("override = %s, validation error = %v", cfg.OIDCSessionMaxAge, err)
+	}
+	if err := parse(t, env, "-oidc-session-max-age", "0s").Validate(); err == nil {
+		t.Error("zero maximum age was accepted")
+	}
+	for _, duration := range []string{"0", "-24h", "500ms", "1d"} {
+		env[EnvOIDCSessionMaxAge] = duration
+		if err := parse(t, env).Validate(); err == nil {
+			t.Errorf("invalid maximum age %q was accepted", duration)
+		}
+	}
+}
+
 func TestOIDCClientSecret(t *testing.T) {
 	if got := parse(t, nil).OIDCClientSecret; got != "" {
 		t.Errorf("the secret by default = %q", got)

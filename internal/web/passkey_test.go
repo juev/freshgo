@@ -331,8 +331,11 @@ func TestPasskeyForUserWithoutPassword(t *testing.T) {
 func (s *site) startLogin(u *store.User) {
 	s.t.Helper()
 	now := s.h.now()
-	token := "test-login-of-" + u.Name
-	err := s.db.CreateSession(context.Background(), &store.Session{
+	token, err := newToken()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	err = s.db.CreateSession(context.Background(), &store.Session{
 		TokenHash: tokenHash(token), UserID: u.ID, Created: now.Unix(), Used: now.Unix(),
 		Expires: now.Add(time.Hour).Unix(), Authenticated: now.Unix(),
 	})
