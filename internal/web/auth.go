@@ -22,6 +22,8 @@ import (
 // sessionCookie holds the secret of a login.
 const sessionCookie = "freshgo_session"
 
+const tokenBytes = 32
+
 const (
 	// sessionIdle is how long a login that is not to be remembered lasts
 	// without being used; the cookie itself goes with the browser.
@@ -112,6 +114,8 @@ type request struct {
 	system store.System
 	// who is nil for a visitor nobody vouches for.
 	who *identity
+	// recheck cannot authorize a request. Logout and the callback can still end it.
+	recheck *store.Session
 }
 
 type requestKey struct{}
@@ -125,7 +129,8 @@ func state(r *http.Request) *request {
 }
 
 // identify finds out who makes the request.
-func (h *Handler) identify(r *http.Request, system store.System) (*identity, error) {
+func (h *Handler) identify(w http.ResponseWriter, r *http.Request, s *request) (*identity, error) {
+	system := s.system
 	ctx := r.Context()
 	var (
 		user    *store.User
@@ -138,7 +143,7 @@ func (h *Handler) identify(r *http.Request, system store.System) (*identity, err
 	case store.AuthHTTP:
 		user, err = h.proxyUser(r, system)
 	default:
-		user, session, err = h.sessionUser(r, system)
+		user, session, err = h.sessionUser(w, r, s)
 	}
 	if err != nil {
 		return nil, err
@@ -180,9 +185,10 @@ func (h *Handler) userNamed(ctx context.Context, name string) (*store.User, erro
 
 // sessionUser returns the user the cookie of the request logs in, and the
 // login itself; both nil without a valid one.
-func (h *Handler) sessionUser(r *http.Request, system store.System) (*store.User, *store.Session, error) {
+func (h *Handler) sessionUser(w http.ResponseWriter, r *http.Request, s *request) (*store.User, *store.Session, error) {
+	system := s.system
 	cookie, err := r.Cookie(sessionCookie)
-	if err != nil || cookie.Value == "" {
+	if err != nil || len(cookie.Value) != base64.RawURLEncoding.EncodedLen(tokenBytes) {
 		return nil, nil, nil
 	}
 	ctx, now := r.Context(), h.now()
@@ -193,6 +199,18 @@ func (h *Handler) sessionUser(r *http.Request, system store.System) (*store.User
 	if err != nil {
 		return nil, nil, err
 	}
+	oidc := session.OIDCProvider != ""
+	life, touch := h.sessionLife(session, system), sessionTouch
+	if oidc {
+		if !h.oidcOn(system) || session.OIDCProvider != system.OIDCProvider() || life == 0 || now.Unix()-session.Used >= int64(life/time.Second) {
+			return nil, nil, h.db.DeleteSession(ctx, session.TokenHash)
+		}
+		if now.Unix()-session.Created >= int64(h.oidcSessionMaxAge/time.Second) {
+			s.recheck = session
+			return nil, nil, nil
+		}
+		touch = min(touch, life/2)
+	}
 	user, err := h.db.UserByID(ctx, session.UserID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil, nil
@@ -200,18 +218,25 @@ func (h *Handler) sessionUser(r *http.Request, system store.System) (*store.User
 	if err != nil {
 		return nil, nil, err
 	}
-	if now.Sub(time.Unix(session.Used, 0)) >= sessionTouch {
-		session.Used, session.Expires = now.Unix(), now.Add(sessionLife(session.Persistent, system)).Unix()
+	// Only renew an OIDC session when the response can renew its cookie too.
+	if (!oidc || w != nil) && now.Sub(time.Unix(session.Used, 0)) >= touch {
+		session.Used, session.Expires = now.Unix(), now.Add(life).Unix()
 		if err := h.db.TouchSession(ctx, session.TokenHash, session.Used, session.Expires); err != nil {
 			return nil, nil, err
+		}
+		if oidc {
+			h.setSession(w, r, cookie.Value, life)
 		}
 	}
 	return user, session, nil
 }
 
 // sessionLife is how long a login lasts after its last use.
-func sessionLife(persistent bool, system store.System) time.Duration {
-	if persistent && system.Limits.CookieDuration > 0 {
+func (h *Handler) sessionLife(session *store.Session, system store.System) time.Duration {
+	if session.OIDCProvider != "" {
+		return h.oidcSessionDuration
+	}
+	if session.Persistent && system.Limits.CookieDuration > 0 {
 		return time.Duration(system.Limits.CookieDuration) * time.Second
 	}
 	return sessionIdle
@@ -266,7 +291,7 @@ func (h *Handler) userOrNew(ctx context.Context, name string, system store.Syste
 
 // newToken returns the secret of a new login.
 func newToken() (string, error) {
-	random := make([]byte, 32)
+	random := make([]byte, tokenBytes)
 	if _, err := rand.Read(random); err != nil {
 		return "", err
 	}
@@ -404,6 +429,17 @@ func (h *Handler) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.localTarget(next), http.StatusSeeOther)
 		return
 	}
+	if s.recheck != nil {
+		target := h.oidcStart(next)
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Header.Get("HX-Request") == "true" {
+			w.Header().Set("HX-Redirect", target)
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			http.Redirect(w, r, target, http.StatusSeeOther)
+		}
+		return
+	}
 	h.showLogin(w, r, http.StatusOK, loginForm{Next: next})
 }
 
@@ -469,17 +505,29 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 // startSession logs a user in: a login is stored and its secret handed to
 // the browser.
 func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, user *store.User, persistent bool) error {
+	return h.createSession(w, r, user, persistent, nil)
+}
+
+func (h *Handler) createSession(w http.ResponseWriter, r *http.Request, user *store.User, persistent bool, claims *oidcClaims) error {
 	now := h.now()
+	system := state(r).system
 	token, err := newToken()
 	if err != nil {
 		return err
 	}
-	life := sessionLife(persistent, state(r).system)
 	session := &store.Session{
-		TokenHash: tokenHash(token), UserID: user.ID,
-		Created: now.Unix(), Used: now.Unix(), Expires: now.Add(life).Unix(),
+		TokenHash: tokenHash(token), UserID: user.ID, Created: now.Unix(), Used: now.Unix(),
 		Persistent: persistent, Authenticated: now.Unix(),
 	}
+	if claims != nil {
+		session.Authenticated = claims.AuthTime
+		if h.oidcSessionDuration > 0 {
+			session.Persistent = true
+			session.OIDCProvider = system.OIDCProvider()
+		}
+	}
+	life := h.sessionLife(session, system)
+	session.Expires = now.Add(life).Unix()
 	// Logging in is when the logins that have ended are cleared away.
 	if err := h.db.DeleteExpiredSessions(r.Context(), now.Unix()); err != nil {
 		return err
@@ -487,20 +535,29 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, user *sto
 	if err := h.db.CreateSession(r.Context(), session); err != nil {
 		return err
 	}
-	if !persistent {
+	if !session.Persistent {
 		life = 0
 	}
 	h.setSession(w, r, token, life)
 	return nil
 }
 
+// sessionToEnd includes a persistent OIDC session awaiting a provider check.
+func (s *request) sessionToEnd() *store.Session {
+	if s.who != nil && s.who.session != nil {
+		return s.who.session
+	}
+	return s.recheck
+}
+
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
-	if who := state(r).who; who != nil && who.session != nil {
-		if err := h.db.DeleteSession(r.Context(), who.session.TokenHash); err != nil {
+	session := state(r).sessionToEnd()
+	if session != nil {
+		if err := h.db.DeleteSession(r.Context(), session.TokenHash); err != nil {
 			h.broken(w, r, err)
 			return
 		}
-		h.loginsEnded(who.user.ID)
+		h.loginsEnded(session.UserID)
 	}
 	h.setSession(w, r, "", 0)
 	http.Redirect(w, r, h.url("/"), http.StatusSeeOther)

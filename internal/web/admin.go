@@ -58,7 +58,8 @@ func (h *Handler) stale(s *request) bool {
 	if s.who.session == nil || s.system.ReauthTime <= 0 {
 		return false
 	}
-	return h.now().Unix()-s.who.session.Authenticated > int64(s.system.ReauthTime)
+	at := s.who.session.Authenticated
+	return at == 0 || h.now().Unix()-at > int64(s.system.ReauthTime)
 }
 
 // reauthPage asks an administrator for the password again.
@@ -522,7 +523,7 @@ func (h *Handler) saveAuthentication(w http.ResponseWriter, r *http.Request) {
 		// administrator who asks for it: the reverse proxy has to vouch for
 		// them on this very request, the default user has to be there.
 		if system.AuthType != store.AuthForm {
-			if after, err := h.identify(r, *system); err != nil || after == nil || after.anonymous || !after.admin {
+			if after, err := h.identify(nil, r, &request{system: *system}); err != nil || after == nil || after.anonymous || !after.admin {
 				return "admin.problem.lockout"
 			}
 		}

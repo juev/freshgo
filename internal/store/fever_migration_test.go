@@ -55,8 +55,8 @@ func TestMigrationFeverKeyDigest(t *testing.T) {
 				t.Fatalf("upgrade v20 database: %v", err)
 			}
 			t.Cleanup(func() { _ = s.Close() })
-			if version, _, err := s.SchemaVersion(ctx); err != nil || version != 21 {
-				t.Fatalf("schema version = %d, %v; want 21", version, err)
+			if version, latest, err := s.SchemaVersion(ctx); err != nil || version != latest {
+				t.Fatalf("schema version = %d, %v; want %d", version, err, latest)
 			}
 			var stored string
 			if err := s.queryRow(ctx, `SELECT fever_key FROM users WHERE name = 'alice'`).Scan(&stored); err != nil {

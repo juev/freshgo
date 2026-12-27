@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+
 	"sync"
 	"time"
 
@@ -41,10 +42,11 @@ const (
 
 // oidcAttempt is a sign-in on its way through the provider.
 type oidcAttempt struct {
-	State    string `json:"state"`
-	Nonce    string `json:"nonce"`
-	Verifier string `json:"verifier"`
-	Next     string `json:"next"`
+	State       string `json:"state"`
+	Nonce       string `json:"nonce"`
+	Verifier    string `json:"verifier"`
+	Next        string `json:"next"`
+	ReauthAfter int64  `json:"reauth_after,omitempty"`
 }
 
 // oidcProviders keeps what the provider says about itself, read once for an
@@ -177,6 +179,11 @@ func (h *Handler) oidcLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attempt := &oidcAttempt{Verifier: oauth2.GenerateVerifier(), Next: next}
+	params := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(attempt.Verifier)}
+	if s.who != nil && h.stale(s) {
+		attempt.ReauthAfter = h.now().Unix()
+		params = append(params, oauth2.SetAuthURLParam("max_age", "0"))
+	}
 	if attempt.State, err = newToken(); err == nil {
 		attempt.Nonce, err = newToken()
 	}
@@ -187,7 +194,7 @@ func (h *Handler) oidcLogin(w http.ResponseWriter, r *http.Request) {
 		h.broken(w, r, err)
 		return
 	}
-	http.Redirect(w, r, config.AuthCodeURL(attempt.State, oidc.Nonce(attempt.Nonce), oauth2.S256ChallengeOption(attempt.Verifier)), http.StatusSeeOther)
+	http.Redirect(w, r, config.AuthCodeURL(attempt.State, append(params, oidc.Nonce(attempt.Nonce))...), http.StatusSeeOther)
 }
 
 // oidcCallback takes the visitor back from the provider and logs in the
@@ -237,14 +244,15 @@ func (h *Handler) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The login the browser had ends: who signs in now may be another user.
-	if s.who != nil && s.who.session != nil {
-		if err := h.db.DeleteSession(r.Context(), s.who.session.TokenHash); err != nil {
+	previous := s.sessionToEnd()
+	if previous != nil {
+		if err := h.db.DeleteSession(r.Context(), previous.TokenHash); err != nil {
 			h.broken(w, r, err)
 			return
 		}
-		h.loginsEnded(s.who.user.ID)
+		h.loginsEnded(previous.UserID)
 	}
-	if err := h.startSession(w, r, user, false); err != nil {
+	if err := h.createSession(w, r, user, false, &identity); err != nil {
 		h.broken(w, r, err)
 		return
 	}
@@ -255,9 +263,10 @@ func (h *Handler) oidcCallback(w http.ResponseWriter, r *http.Request) {
 type oidcClaims struct {
 	// Issuer and Subject are who the user is at the provider; Name is the
 	// name a new user takes.
-	Issuer  string `json:"iss"`
-	Subject string `json:"sub"`
-	Name    string `json:"preferred_username"`
+	Issuer   string `json:"iss"`
+	Subject  string `json:"sub"`
+	Name     string `json:"preferred_username"`
+	AuthTime int64  `json:"auth_time"`
 	// Groups are the groups the provider puts the user in, a list or a
 	// single name.
 	Groups json.RawMessage `json:"groups"`
@@ -309,6 +318,11 @@ func (h *Handler) oidcIdentity(r *http.Request, system store.System, attempt oid
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return claims, err
+	}
+	// An SSO response can issue a new token without authenticating the user again.
+	// An omitted auth_time leaves the session stale for sensitive operations.
+	if claims.AuthTime < attempt.ReauthAfter || claims.AuthTime > h.now().Unix() || claims.AuthTime > idToken.IssuedAt.Unix() {
+		return claims, fmt.Errorf("%w: invalid or insufficient authentication time", errOIDC)
 	}
 	claims.Issuer, claims.Subject = idToken.Issuer, idToken.Subject
 	if claims.Subject == "" {
